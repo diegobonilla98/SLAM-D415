@@ -15,8 +15,7 @@ CAM_WIDTH = 640
 CAM_HEIGHT = 480
 CAM_FPS = 30
 WARMUP_S = 3.0
-CONF_THRESHOLD = 0.15
-FAIL_STREAK_RESET = 5
+CONF_THRESHOLD = 0.3
 EXPLOSION_SIGMA = 4.0
 EXPLOSION_FLOOR_MM = 8.0
 CONTEXT_WINDOW = 4
@@ -83,7 +82,8 @@ def features_and_flow(prev_gray, curr_gray):
     return n_feat, tracked, float(np.median(np.linalg.norm(dxy, axis=1)))
 
 
-def make_frame_record(t_cam, vo_ok, confidence, Rt, T_WC, depth_m, prev_gray, gray, fps, fail_streak, kf_event):
+def make_frame_record(t_cam, vo_ok, confidence, T_WC_prev, T_WC, depth_m, prev_gray, gray, fps, kf_event):
+    Rt = np.linalg.inv(T_WC_prev) @ T_WC
     step_t = Rt[:3, 3]
     cos_a = np.clip((np.trace(Rt[:3, :3]) - 1.0) / 2.0, -1.0, 1.0)
     valid = depth_m > 0
@@ -106,7 +106,7 @@ def make_frame_record(t_cam, vo_ok, confidence, Rt, T_WC, depth_m, prev_gray, gr
         "tracked": tracked,
         "flow": round(flow, 2),
         "fps": round(fps, 1),
-        "fail_streak": fail_streak,
+        "fail_streak": 0,
         "kf_event": bool(kf_event),
     }
 
@@ -123,24 +123,21 @@ def warmup_vo(cam, depth_proc, K, seconds):
             last_cam_t = t_cam
             depth_m = depth_proc.process(depth_raw)
             gray = cv2.cvtColor(color, cv2.COLOR_BGR2GRAY)
-            vo.compute(gray, depth_m, None)
+            vo.compute(gray, depth_m)
             prev_gray = gray
         time.sleep(0.005)
-    return vo, prev_gray, last_cam_t
+    return prev_gray, last_cam_t
 
 
 def _run_loop(cam, depth_proc, K, last_cam_t_init, prev_gray_init, stop_fn, print_interval=20):
     vo = VisualOdometry(K)
-    vo.reset()
     last_cam_t = last_cam_t_init
     prev_gray = prev_gray_init
-    T_WC = np.eye(4)
-    prev_Rt = None
-    fail_streak = 0
-    n_vo_resets = 0
-    prev_kf = 0
+    T_WC_prev = np.eye(4)
+    prev_kf_count = 0
     frames = []
     path_length = 0.0
+    n_vo_resets = 0
     last_ts = time.monotonic()
     fps_smooth = 0.0
     t0 = time.monotonic()
@@ -161,28 +158,21 @@ def _run_loop(cam, depth_proc, K, last_cam_t_init, prev_gray_init, stop_fn, prin
         last_ts = now
         fps_smooth = (0.7 * fps_smooth + 0.3 / dt) if fps_smooth > 0 and dt > 0 else (1.0 / dt if dt > 0 else 0.0)
 
-        init_rt = prev_Rt if prev_Rt is not None and np.linalg.norm(prev_Rt[:3, 3]) < 0.5 else None
-        success, Rt, confidence = vo.compute(gray, depth_m, init_rt)
+        success, T_WC, confidence = vo.compute(gray, depth_m)
 
-        cur_kf = vo._frames_since_key
-        kf_event = cur_kf < prev_kf and len(frames) > 0
-        prev_kf = cur_kf
+        cur_kf = vo._frames_since_kf
+        kf_event = cur_kf < prev_kf_count and len(frames) > 0
+        prev_kf_count = cur_kf
 
         if success and confidence > CONF_THRESHOLD:
-            path_length += float(np.linalg.norm(Rt[:3, 3]))
-            T_WC = T_WC @ np.linalg.inv(Rt)
-            fail_streak = 0
-            prev_Rt = Rt.copy()
-        else:
-            fail_streak += 1
-            if fail_streak >= FAIL_STREAK_RESET:
-                vo.reset()
-                fail_streak = 0
-                n_vo_resets += 1
+            step = np.linalg.norm(T_WC[:3, 3] - T_WC_prev[:3, 3])
+            path_length += float(step)
 
-        rec = make_frame_record(t_cam, success, confidence, Rt, T_WC, depth_m, prev_gray, gray, fps_smooth, fail_streak, kf_event)
+        rec = make_frame_record(t_cam, success, confidence, T_WC_prev, T_WC if success and confidence > CONF_THRESHOLD else T_WC_prev, depth_m, prev_gray, gray, fps_smooth, kf_event)
         frames.append(rec)
         prev_gray = gray
+        if success and confidence > CONF_THRESHOLD:
+            T_WC_prev = T_WC.copy()
 
         if len(frames) % print_interval == 0:
             p = rec["pos"]
@@ -205,14 +195,12 @@ def run_static_test(test, cam, depth_proc, K):
     input("  Press Enter when ready...")
 
     print(f"  Warming up ({WARMUP_S:.0f}s)...")
-    _, prev_gray, last_cam_t = warmup_vo(cam, depth_proc, K, WARMUP_S)
+    prev_gray, last_cam_t = warmup_vo(cam, depth_proc, K, WARMUP_S)
 
     vo = VisualOdometry(K)
-    T_WC = np.eye(4)
-    prev_Rt = None
-    fail_streak = 0
+    T_WC_prev = np.eye(4)
+    prev_kf_count = 0
     n_vo_resets = 0
-    prev_kf = 0
     frames = []
     depth_buf = []
     last_ts = time.monotonic()
@@ -238,27 +226,18 @@ def run_static_test(test, cam, depth_proc, K):
         last_ts = now
         fps_smooth = (0.7 * fps_smooth + 0.3 / dt) if fps_smooth > 0 and dt > 0 else (1.0 / dt if dt > 0 else 0.0)
 
-        init_rt = prev_Rt if prev_Rt is not None and np.linalg.norm(prev_Rt[:3, 3]) < 0.5 else None
-        success, Rt, confidence = vo.compute(gray, depth_m, init_rt)
+        success, T_WC, confidence = vo.compute(gray, depth_m)
 
-        cur_kf = vo._frames_since_key
-        kf_event = cur_kf < prev_kf and len(frames) > 0
-        prev_kf = cur_kf
+        cur_kf = vo._frames_since_kf
+        kf_event = cur_kf < prev_kf_count and len(frames) > 0
+        prev_kf_count = cur_kf
 
-        if success and confidence > CONF_THRESHOLD:
-            T_WC = T_WC @ np.linalg.inv(Rt)
-            fail_streak = 0
-            prev_Rt = Rt.copy()
-        else:
-            fail_streak += 1
-            if fail_streak >= FAIL_STREAK_RESET:
-                vo.reset()
-                fail_streak = 0
-                n_vo_resets += 1
-
-        rec = make_frame_record(t_cam, success, confidence, Rt, T_WC, depth_m, prev_gray, gray, fps_smooth, fail_streak, kf_event)
+        rec = make_frame_record(t_cam, success, confidence, T_WC_prev, T_WC if success and confidence > CONF_THRESHOLD else T_WC_prev, depth_m, prev_gray, gray, fps_smooth, kf_event)
         frames.append(rec)
         prev_gray = gray
+        if success and confidence > CONF_THRESHOLD:
+            T_WC_prev = T_WC.copy()
+
         depth_buf.append(depth_m.copy())
         if len(depth_buf) > 60:
             depth_buf.pop(0)
@@ -306,7 +285,7 @@ def run_motion_test(test, cam, depth_proc, K):
     input("  Press Enter when ready...")
 
     print(f"  Warming up ({WARMUP_S:.0f}s)...")
-    _, prev_gray, last_cam_t = warmup_vo(cam, depth_proc, K, WARMUP_S)
+    prev_gray, last_cam_t = warmup_vo(cam, depth_proc, K, WARMUP_S)
 
     input("  Press Enter to START recording...")
     print("  Recording... Press Enter when done.\n")
@@ -423,7 +402,8 @@ def analyze_test(result, issues):
     closure_err = float(np.linalg.norm(final_pos))
     total_rot = float(np.sum([f["step_r_deg"] for f in frames]))
 
-    print(f"  Frames: {n}  Duration: {dur:.1f}s  AvgFPS: {mean_fps:.1f}  MinFPS: {fps_vals.min():.1f}")
+    min_fps = float(fps_vals.min()) if len(fps_vals) else 0.0
+    print(f"  Frames: {n}  Duration: {dur:.1f}s  AvgFPS: {mean_fps:.1f}  MinFPS: {min_fps:.1f}")
     print(f"  VO success: {n_ok}/{n} ({vo_pct:.1f}%)  Resets: {n_resets}  KF events: {n_kf}")
     print(f"  Confidence: mean={confs.mean():.3f}  min={confs.min():.3f}  p10={np.percentile(confs,10):.3f}")
 
@@ -431,7 +411,7 @@ def analyze_test(result, issues):
     if len(ok_steps) > 0:
         print(f"  Step |t|: mean={ok_steps.mean()*1000:.2f}mm  std={ok_steps.std()*1000:.2f}mm  p99={np.percentile(ok_steps,99)*1000:.2f}mm")
 
-    if mean_fps < 3.0:
+    if mean_fps < 3.0 and len(fps_vals) > 0:
         issues.append(f"[{result['id']}] Very low FPS ({mean_fps:.1f}). Large frame gaps make VO hard.")
     if vo_pct < 80:
         issues.append(f"[{result['id']}] Low VO success rate ({vo_pct:.1f}%). Tracking unreliable.")
@@ -539,10 +519,12 @@ def run_analysis(all_results, meta):
     print(f"{'='*70}")
     print(f"  Camera: {cam['width']}x{cam['height']}@{cam['fps']}fps")
     print(f"  Intrinsics: fx={cam['fx']:.2f}  fy={cam['fy']:.2f}  cx={cam['cx']:.2f}  cy={cam['cy']:.2f}")
-    print(f"  VO: iter={vp['iter_counts']}  gradients={vp['min_gradient_magnitudes']}  "
-          f"maxPts={vp.get('max_points_part','?')}  maxDepthDiff={vp.get('max_depth_diff','?')}m")
-    print(f"  VO limits: step_t<{vp['max_step_translation']}m  step_r<{vp['max_step_rotation_deg']:.0f}deg  "
-          f"kf_max={vp['keyframe_max_frames']} frames")
+    print(f"  VO method: LK optical flow + PnP RANSAC (sparse feature-based)")
+    print(f"  VO: max_features={vp.get('max_features','?')}  min_inliers={vp.get('min_inliers','?')}  "
+          f"reproj_err={vp.get('reprojection_error','?')}px  ransac_iter={vp.get('ransac_iters','?')}")
+    print(f"  KF policy: min_tracked={vp.get('kf_min_tracked','?')}  max_frames={vp.get('kf_max_frames','?')}  "
+          f"max_t={vp.get('kf_max_translation','?')}m  max_r={vp.get('kf_max_rotation_deg','?')}deg")
+    print(f"  Depth: [{vp.get('min_depth','?')}, {vp.get('max_depth','?')}]m  conf_threshold={vp.get('confidence_threshold','?')}")
 
     all_issues = []
 
@@ -598,13 +580,13 @@ def run_analysis(all_results, meta):
         print(f"    Translation scale:     {scale:.3f}x  {'→ accurate' if 0.8 < scale < 1.2 else '→ WRONG — VO mis-estimates depth'}")
 
     print(f"\n  FAILURE MODE GUIDE:")
-    print(f"    Explosions after KF event  → keyframe pose discontinuity, reduce kf_rotation_deg_thr")
-    print(f"    Explosions after VO fails  → tracking lost, increase max_step_translation or fix scene")
+    print(f"    Explosions after KF event  → keyframe pose discontinuity")
     print(f"    High static drift          → VO noise floor too high, improve scene texture/lighting")
     print(f"    High yaw spurious t        → depth noise or intrinsic error causes rot/trans confusion")
     print(f"    Bad scale factor           → depth scale miscalibrated or wrong depth_scale value")
     print(f"    Low FPS (<3)               → frames too far apart, VO can't track inter-frame motion")
     print(f"    Feature count < 50         → scene is textureless, VO cannot track reliably")
+    print(f"    Low inlier ratio           → too many outlier correspondences, check depth quality")
     print(f"{'='*70}")
 
 
@@ -628,19 +610,18 @@ def main():
             "depth_scale": float(cam.depth_scale),
         },
         "vo_params": {
+            "method": "lk_pnp_ransac",
             "min_depth": vo_ref.min_depth,
             "max_depth": vo_ref.max_depth,
-            "max_depth_diff": vo_ref.max_depth_diff,
-            "iter_counts": vo_ref.iter_counts,
-            "min_gradient_magnitudes": vo_ref.min_gradient_magnitudes,
-            "max_points_part": vo_ref.max_points_part,
-            "max_step_translation": vo_ref.max_step_translation,
-            "max_step_rotation_deg": float(np.degrees(vo_ref.max_step_rotation)),
-            "keyframe_max_frames": vo_ref._kf_max_frames,
-            "keyframe_translation_thr": vo_ref._kf_translation_thr,
-            "keyframe_rotation_deg_thr": float(np.degrees(vo_ref._kf_rotation_thr)),
+            "max_features": vo_ref.max_features,
+            "min_inliers": vo_ref.min_inliers,
+            "kf_min_tracked": vo_ref.kf_min_tracked,
+            "kf_max_frames": vo_ref.kf_max_frames,
+            "kf_max_translation": vo_ref.kf_max_translation,
+            "kf_max_rotation_deg": float(np.degrees(vo_ref.kf_max_rotation)),
+            "reprojection_error": vo_ref.reprojection_error,
+            "ransac_iters": vo_ref.ransac_iters,
             "confidence_threshold": CONF_THRESHOLD,
-            "fail_streak_reset": FAIL_STREAK_RESET,
         },
         "depth_proc": {"filter": "median_ksize5_uint16", "min_depth": float(depth_proc.min_depth), "max_depth": float(depth_proc.max_depth)},
     }

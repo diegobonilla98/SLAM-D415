@@ -18,102 +18,46 @@ CAM_FPS = 30
 WARMUP_SECONDS = 3.0
 DEPTH_TEMPORAL_FRAMES = 30
 POST_STILL_SECONDS = 2.0
+CONF_THRESHOLD = 0.3
 
 current_date = datetime.now().strftime("%Y%m%d_%H%M%S")
 OUTPUT_PATH = f"vo_diagnostic_{current_date}.json"
 
 TESTS = [
-    {
-        "name": "static",
-        "type": "static",
-        "duration_s": 10.0,
-        "instruction": "Keep camera PERFECTLY STILL",
-    },
-    {
-        "name": "yaw_left",
-        "type": "rotation",
-        "instruction": "Rotate ~90° LEFT then return to start",
-    },
-    {
-        "name": "yaw_right",
-        "type": "rotation",
-        "instruction": "Rotate ~90° RIGHT then return to start",
-    },
-    {
-        "name": "pitch_up",
-        "type": "rotation",
-        "instruction": "Tilt ~90° UP then return to start",
-    },
-    {
-        "name": "pitch_down",
-        "type": "rotation",
-        "instruction": "Tilt ~90° DOWN then return to start",
-    },
-    {
-        "name": "roll_cw",
-        "type": "rotation",
-        "instruction": "Roll ~90° CLOCKWISE then return to start",
-    },
-    {
-        "name": "roll_ccw",
-        "type": "rotation",
-        "instruction": "Roll ~90° COUNTER-CLOCKWISE then return to start",
-    },
-    {
-        "name": "translate_left",
-        "type": "translation",
-        "instruction": "Move ~10cm LEFT then return to start",
-    },
-    {
-        "name": "translate_right",
-        "type": "translation",
-        "instruction": "Move ~10cm RIGHT then return to start",
-    },
-    {
-        "name": "translate_up",
-        "type": "translation",
-        "instruction": "Move ~10cm UP then return to start",
-    },
-    {
-        "name": "translate_down",
-        "type": "translation",
-        "instruction": "Move ~10cm DOWN then return to start",
-    },
-    {
-        "name": "translate_forward",
-        "type": "translation",
-        "instruction": "Move ~10cm FORWARD then return to start",
-    },
-    {
-        "name": "translate_backward",
-        "type": "translation",
-        "instruction": "Move ~10cm BACKWARD then return to start",
-    },
+    {"name": "static", "type": "static", "duration_s": 10.0, "instruction": "Keep camera PERFECTLY STILL"},
+    {"name": "yaw_left", "type": "rotation", "instruction": "Rotate ~90° LEFT then return to start"},
+    {"name": "yaw_right", "type": "rotation", "instruction": "Rotate ~90° RIGHT then return to start"},
+    {"name": "pitch_up", "type": "rotation", "instruction": "Tilt ~90° UP then return to start"},
+    {"name": "pitch_down", "type": "rotation", "instruction": "Tilt ~90° DOWN then return to start"},
+    {"name": "roll_cw", "type": "rotation", "instruction": "Roll ~90° CLOCKWISE then return to start"},
+    {"name": "roll_ccw", "type": "rotation", "instruction": "Roll ~90° COUNTER-CLOCKWISE then return to start"},
+    {"name": "translate_left", "type": "translation", "instruction": "Move ~10cm LEFT then return to start"},
+    {"name": "translate_right", "type": "translation", "instruction": "Move ~10cm RIGHT then return to start"},
+    {"name": "translate_up", "type": "translation", "instruction": "Move ~10cm UP then return to start"},
+    {"name": "translate_down", "type": "translation", "instruction": "Move ~10cm DOWN then return to start"},
+    {"name": "translate_forward", "type": "translation", "instruction": "Move ~10cm FORWARD then return to start"},
+    {"name": "translate_backward", "type": "translation", "instruction": "Move ~10cm BACKWARD then return to start"},
 ]
 
 ROTATION_PAIRS = [
-    ("yaw_left",    "yaw_right",         "Yaw L/R"),
-    ("pitch_up",    "pitch_down",        "Pitch U/D"),
-    ("roll_cw",     "roll_ccw",          "Roll CW/CCW"),
+    ("yaw_left", "yaw_right", "Yaw L/R"),
+    ("pitch_up", "pitch_down", "Pitch U/D"),
+    ("roll_cw", "roll_ccw", "Roll CW/CCW"),
 ]
 
 TRANSLATION_PAIRS = [
-    ("translate_left",    "translate_right",    "Left/Right"),
-    ("translate_up",      "translate_down",     "Up/Down"),
+    ("translate_left", "translate_right", "Left/Right"),
+    ("translate_up", "translate_down", "Up/Down"),
     ("translate_forward", "translate_backward", "Fwd/Back"),
 ]
 
 
 def features_and_flow(prev_gray, curr_gray):
-    pts_curr = cv2.goodFeaturesToTrack(
-        curr_gray, maxCorners=400, qualityLevel=0.01, minDistance=12, blockSize=7
-    )
+    pts_curr = cv2.goodFeaturesToTrack(curr_gray, maxCorners=400, qualityLevel=0.01, minDistance=12, blockSize=7)
     n_feat = len(pts_curr) if pts_curr is not None else 0
     if prev_gray is None or n_feat < 10:
         return n_feat, 0, 0.0
-    pts_prev = cv2.goodFeaturesToTrack(
-        prev_gray, maxCorners=400, qualityLevel=0.01, minDistance=12, blockSize=7
-    )
+    pts_prev = cv2.goodFeaturesToTrack(prev_gray, maxCorners=400, qualityLevel=0.01, minDistance=12, blockSize=7)
     if pts_prev is None or len(pts_prev) < 10:
         return n_feat, 0, 0.0
     pts_next, status, _ = cv2.calcOpticalFlowPyrLK(
@@ -131,7 +75,8 @@ def features_and_flow(prev_gray, curr_gray):
     return n_feat, tracked, float(np.median(np.linalg.norm(dxy, axis=1)))
 
 
-def record_frame(t_cam, vo_ok, confidence, Rt, T_WC, depth_m, prev_gray, gray):
+def record_frame(t_cam, vo_ok, confidence, T_WC_prev, T_WC, depth_m, prev_gray, gray):
+    Rt = np.linalg.inv(T_WC_prev) @ T_WC
     step_t = Rt[:3, 3].tolist()
     step_t_norm = float(np.linalg.norm(Rt[:3, 3]))
     cos_a = float(np.clip((np.trace(Rt[:3, :3]) - 1.0) / 2.0, -1.0, 1.0))
@@ -201,10 +146,46 @@ def warmup_vo(cam, depth_proc, K, seconds):
             last_cam_t = t_cam
             depth_m = depth_proc.process(depth_raw)
             gray = cv2.cvtColor(color, cv2.COLOR_BGR2GRAY)
-            vo.compute(gray, depth_m, None)
+            vo.compute(gray, depth_m)
             prev_gray = gray
         time.sleep(0.005)
-    return vo, prev_gray, last_cam_t
+    return prev_gray, last_cam_t
+
+
+def _vo_loop(cam, depth_proc, K, last_cam_t, prev_gray, stop_fn):
+    vo = VisualOdometry(K)
+    T_WC_prev = np.eye(4)
+    frames = []
+
+    while not stop_fn():
+        s = cam.get_latest()
+        if s is None or s[0] <= last_cam_t:
+            time.sleep(0.003)
+            continue
+
+        t_cam, color, depth_raw = s
+        last_cam_t = t_cam
+        depth_m = depth_proc.process(depth_raw)
+        gray = cv2.cvtColor(color, cv2.COLOR_BGR2GRAY)
+
+        success, T_WC, confidence = vo.compute(gray, depth_m)
+
+        T_WC_used = T_WC if success and confidence > CONF_THRESHOLD else T_WC_prev
+        frame = record_frame(t_cam, success, confidence, T_WC_prev, T_WC_used, depth_m, prev_gray, gray)
+        frames.append(frame)
+        prev_gray = gray
+        if success and confidence > CONF_THRESHOLD:
+            T_WC_prev = T_WC.copy()
+
+        if len(frames) % 15 == 0:
+            p = frame["pos"]
+            e = frame["euler"]
+            print(
+                f"    pos=[{p[0]:+.3f} {p[1]:+.3f} {p[2]:+.3f}] "
+                f"euler=[{e[0]:+5.1f} {e[1]:+5.1f} {e[2]:+5.1f}] conf={frame['conf']:.2f}"
+            )
+
+    return vo, frames, T_WC_prev, prev_gray, last_cam_t
 
 
 def run_static_test(test, cam, depth_proc, K):
@@ -215,11 +196,10 @@ def run_static_test(test, cam, depth_proc, K):
     input("  Press Enter when ready to begin...")
 
     print(f"  Warming up VO ({WARMUP_SECONDS:.0f}s)...")
-    vo, prev_gray, last_cam_t = warmup_vo(cam, depth_proc, K, WARMUP_SECONDS)
+    prev_gray, last_cam_t = warmup_vo(cam, depth_proc, K, WARMUP_SECONDS)
 
-    T_WC = np.eye(4)
-    prev_Rt = None
-    fail_streak = 0
+    vo = VisualOdometry(K)
+    T_WC_prev = np.eye(4)
     frames = []
     depth_buf = []
     duration_s = test["duration_s"]
@@ -238,25 +218,14 @@ def run_static_test(test, cam, depth_proc, K):
         depth_m = depth_proc.process(depth_raw)
         gray = cv2.cvtColor(color, cv2.COLOR_BGR2GRAY)
 
-        init_rt = None
-        if prev_Rt is not None and np.linalg.norm(prev_Rt[:3, 3]) < 0.5:
-            init_rt = prev_Rt
+        success, T_WC, confidence = vo.compute(gray, depth_m)
 
-        success, Rt, confidence = vo.compute(gray, depth_m, init_rt)
-
-        if success and confidence > 0.15:
-            T_WC = T_WC @ np.linalg.inv(Rt)
-            fail_streak = 0
-            prev_Rt = Rt.copy()
-        else:
-            fail_streak += 1
-            if fail_streak >= 5:
-                vo.reset()
-                fail_streak = 0
-
-        frame = record_frame(t_cam, success, confidence, Rt, T_WC, depth_m, prev_gray, gray)
+        T_WC_used = T_WC if success and confidence > CONF_THRESHOLD else T_WC_prev
+        frame = record_frame(t_cam, success, confidence, T_WC_prev, T_WC_used, depth_m, prev_gray, gray)
         frames.append(frame)
         prev_gray = gray
+        if success and confidence > CONF_THRESHOLD:
+            T_WC_prev = T_WC.copy()
 
         depth_buf.append(depth_m.copy())
         if len(depth_buf) > DEPTH_TEMPORAL_FRAMES:
@@ -289,66 +258,16 @@ def run_motion_test(test, cam, depth_proc, K):
     input("  Press Enter when ready...")
 
     print(f"  Warming up VO ({WARMUP_SECONDS:.0f}s)...")
-    vo_warm, prev_gray, last_cam_t = warmup_vo(cam, depth_proc, K, WARMUP_SECONDS)
+    prev_gray, last_cam_t = warmup_vo(cam, depth_proc, K, WARMUP_SECONDS)
 
     input("  Press Enter to START recording...")
     print("  Recording... Press Enter when done.")
 
     stop_flag = threading.Event()
+    threading.Thread(target=lambda: (input(), stop_flag.set()), daemon=True).start()
 
-    def wait_for_stop():
-        input()
-        stop_flag.set()
-
-    stop_thread = threading.Thread(target=wait_for_stop, daemon=True)
-    stop_thread.start()
-
-    vo = VisualOdometry(K)
-    T_WC = np.eye(4)
-    prev_Rt = None
-    fail_streak = 0
-    frames = []
     t0 = time.monotonic()
-
-    while not stop_flag.is_set():
-        s = cam.get_latest()
-        if s is None or s[0] <= last_cam_t:
-            time.sleep(0.003)
-            continue
-
-        t_cam, color, depth_raw = s
-        last_cam_t = t_cam
-        depth_m = depth_proc.process(depth_raw)
-        gray = cv2.cvtColor(color, cv2.COLOR_BGR2GRAY)
-
-        init_rt = None
-        if prev_Rt is not None and np.linalg.norm(prev_Rt[:3, 3]) < 0.5:
-            init_rt = prev_Rt
-
-        success, Rt, confidence = vo.compute(gray, depth_m, init_rt)
-
-        if success and confidence > 0.15:
-            T_WC = T_WC @ np.linalg.inv(Rt)
-            fail_streak = 0
-            prev_Rt = Rt.copy()
-        else:
-            fail_streak += 1
-            if fail_streak >= 5:
-                vo.reset()
-                fail_streak = 0
-
-        frame = record_frame(t_cam, success, confidence, Rt, T_WC, depth_m, prev_gray, gray)
-        frames.append(frame)
-        prev_gray = gray
-
-        if len(frames) % 15 == 0:
-            elapsed = time.monotonic() - t0
-            p = frame["pos"]
-            e = frame["euler"]
-            print(
-                f"    [{elapsed:4.1f}s] pos=[{p[0]:+.3f} {p[1]:+.3f} {p[2]:+.3f}] "
-                f"euler=[{e[0]:+5.1f} {e[1]:+5.1f} {e[2]:+5.1f}] conf={frame['conf']:.2f}"
-            )
+    vo, frames, T_WC_prev, prev_gray, last_cam_t = _vo_loop(cam, depth_proc, K, last_cam_t, prev_gray, stop_flag.is_set)
 
     motion_end_idx = len(frames)
     print(f"  Recording {POST_STILL_SECONDS:.0f}s post-still...")
@@ -363,18 +282,14 @@ def run_motion_test(test, cam, depth_proc, K):
         depth_m = depth_proc.process(depth_raw)
         gray = cv2.cvtColor(color, cv2.COLOR_BGR2GRAY)
 
-        init_rt = None
-        if prev_Rt is not None and np.linalg.norm(prev_Rt[:3, 3]) < 0.5:
-            init_rt = prev_Rt
+        success, T_WC, confidence = vo.compute(gray, depth_m)
 
-        success, Rt, confidence = vo.compute(gray, depth_m, init_rt)
-        if success and confidence > 0.15:
-            T_WC = T_WC @ np.linalg.inv(Rt)
-            prev_Rt = Rt.copy()
-
-        frame = record_frame(t_cam, success, confidence, Rt, T_WC, depth_m, prev_gray, gray)
+        T_WC_used = T_WC if success and confidence > CONF_THRESHOLD else T_WC_prev
+        frame = record_frame(t_cam, success, confidence, T_WC_prev, T_WC_used, depth_m, prev_gray, gray)
         frames.append(frame)
         prev_gray = gray
+        if success and confidence > CONF_THRESHOLD:
+            T_WC_prev = T_WC.copy()
 
     n_ok = sum(1 for f in frames if f["vo_ok"])
     avg_conf = float(np.mean([f["conf"] for f in frames])) if frames else 0.0
@@ -384,10 +299,7 @@ def run_motion_test(test, cam, depth_proc, K):
         peak_pos = max(np.linalg.norm(f["pos"]) for f in frames)
         eulers = np.array([f["euler"] for f in frames])
         euler_range = eulers.max(axis=0) - eulers.min(axis=0)
-        print(
-            f"  Peak |pos|: {peak_pos * 100:.1f}cm  "
-            f"Final: [{final_pos[0]:+.3f} {final_pos[1]:+.3f} {final_pos[2]:+.3f}]m"
-        )
+        print(f"  Peak |pos|: {peak_pos * 100:.1f}cm  Final: [{final_pos[0]:+.3f} {final_pos[1]:+.3f} {final_pos[2]:+.3f}]m")
         print(f"  Euler range: [{euler_range[0]:.1f}° {euler_range[1]:.1f}° {euler_range[2]:.1f}°]")
 
     return {
@@ -402,45 +314,36 @@ def run_motion_test(test, cam, depth_proc, K):
 
 def main():
     cam = RealSenseThread(width=CAM_WIDTH, height=CAM_HEIGHT, fps=CAM_FPS)
-
     print("Starting camera...")
     cam.start()
     time.sleep(0.5)
 
     intr = cam.color_intrinsics
-    K = np.array(
-        [[intr.fx, 0.0, intr.ppx], [0.0, intr.fy, intr.ppy], [0.0, 0.0, 1.0]],
-        dtype=np.float64,
-    )
+    K = np.array([[intr.fx, 0.0, intr.ppx], [0.0, intr.fy, intr.ppy], [0.0, 0.0, 1.0]], dtype=np.float64)
     depth_proc = DepthProcessor(depth_scale=cam.depth_scale)
 
     vo_ref = VisualOdometry(K)
     metadata = {
         "timestamp": datetime.now().isoformat(),
         "camera": {
-            "width": CAM_WIDTH,
-            "height": CAM_HEIGHT,
-            "fps": CAM_FPS,
-            "fx": float(intr.fx),
-            "fy": float(intr.fy),
-            "cx": float(intr.ppx),
-            "cy": float(intr.ppy),
+            "width": CAM_WIDTH, "height": CAM_HEIGHT, "fps": CAM_FPS,
+            "fx": float(intr.fx), "fy": float(intr.fy),
+            "cx": float(intr.ppx), "cy": float(intr.ppy),
             "depth_scale": float(cam.depth_scale),
         },
         "vo_params": {
+            "method": "lk_pnp_ransac",
             "min_depth": vo_ref.min_depth,
             "max_depth": vo_ref.max_depth,
-            "max_depth_diff": vo_ref.max_depth_diff,
-            "iter_counts": vo_ref.iter_counts,
-            "min_gradient_magnitudes": vo_ref.min_gradient_magnitudes,
-            "max_points_part": vo_ref.max_points_part,
-            "max_step_translation": vo_ref.max_step_translation,
-            "max_step_rotation_deg": float(np.degrees(vo_ref.max_step_rotation)),
-            "keyframe_max_frames": vo_ref._kf_max_frames,
-            "keyframe_translation_thr": vo_ref._kf_translation_thr,
-            "keyframe_rotation_deg_thr": float(np.degrees(vo_ref._kf_rotation_thr)),
-            "confidence_threshold": 0.15,
-            "fail_streak_reset": 5,
+            "max_features": vo_ref.max_features,
+            "min_inliers": vo_ref.min_inliers,
+            "kf_min_tracked": vo_ref.kf_min_tracked,
+            "kf_max_frames": vo_ref.kf_max_frames,
+            "kf_max_translation": vo_ref.kf_max_translation,
+            "kf_max_rotation_deg": float(np.degrees(vo_ref.kf_max_rotation)),
+            "reprojection_error": vo_ref.reprojection_error,
+            "ransac_iters": vo_ref.ransac_iters,
+            "confidence_threshold": CONF_THRESHOLD,
         },
         "depth_proc": {
             "filter": "median_ksize5_uint16",

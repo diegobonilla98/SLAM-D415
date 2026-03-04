@@ -75,7 +75,7 @@ class SLAMResult:
 
 
 class SLAMPipeline:
-    def __init__(self, cam, voxel_size=0.01, subsample_step=4, vo_scale=1.0):
+    def __init__(self, cam, voxel_size=0.01, subsample_step=4):
         self._cam = cam
 
         intr = cam.color_intrinsics
@@ -88,25 +88,13 @@ class SLAMPipeline:
         self._cy = np.float32(cy)
 
         self._depth_proc = DepthProcessor(depth_scale=cam.depth_scale)
+        self._vo = VisualOdometry(self._K)
         self._estimator = StateEstimator()
         self._mapper = DenseMapper(
             voxel_size=voxel_size,
             width=cam.width, height=cam.height,
             fx=fx, fy=fy, cx=cx, cy=cy,
         )
-
-        self._vo_scale = float(vo_scale)
-        if self._vo_scale != 1.0:
-            K_vo = self._K.copy()
-            K_vo[0, 0] *= vo_scale
-            K_vo[1, 1] *= vo_scale
-            K_vo[0, 2] *= vo_scale
-            K_vo[1, 2] *= vo_scale
-            self._vo_size = (int(cam.width * vo_scale), int(cam.height * vo_scale))
-        else:
-            K_vo = self._K
-            self._vo_size = None
-        self._vo = VisualOdometry(K_vo)
 
         step = max(1, int(subsample_step))
         ys, xs = np.mgrid[0:cam.height:step, 0:cam.width:step]
@@ -134,10 +122,6 @@ class SLAMPipeline:
         last_cam_t = 0.0
         frame_count = 0
         frame_times = deque(maxlen=60)
-        vo_fail_streak = 0
-        step_ema = 0.010
-        vo_scale = self._vo_scale
-        vo_size = self._vo_size
         get_latest = self._cam.get_latest
         depth_process = self._depth_proc.process
         vo_compute = self._vo.compute
@@ -161,45 +145,16 @@ class SLAMPipeline:
                 last_cam_t = t_cam
                 continue
 
-            init_rt = None
-            if frame_count > 0:
-                prior = estimator.get_motion_prior()
-                if np.linalg.norm(prior[:3, 3]) < 0.5:
-                    init_rt = prior
-
             gray = cv2.cvtColor(color, cv2.COLOR_BGR2GRAY)
 
-            if vo_size is not None:
-                gray_vo = cv2.resize(gray, vo_size, interpolation=cv2.INTER_AREA)
-                depth_vo = cv2.resize(depth_m, vo_size, interpolation=cv2.INTER_NEAREST)
-            else:
-                gray_vo = gray
-                depth_vo = depth_m
+            success, T_WC, confidence = vo_compute(gray, depth_m)
 
-            success, Rt, confidence = vo_compute(gray_vo, depth_vo, init_rt)
-
-            if success and confidence > 0.15:
-                step_t = float(np.linalg.norm(Rt[:3, 3]))
-                if step_t > max(step_ema * 4.0, 0.040):
-                    vo_fail_streak += 1
-                    estimator.notify_vo_failure()
-                    if vo_fail_streak >= 5:
-                        self._vo.reset()
-                        vo_fail_streak = 0
-                else:
-                    step_ema = 0.85 * step_ema + 0.15 * step_t
-                    estimator.update_visual(Rt, confidence)
-                    vo_fail_streak = 0
-            else:
-                vo_fail_streak += 1
-                estimator.notify_vo_failure()
-                if vo_fail_streak >= 5:
-                    self._vo.reset()
-                    vo_fail_streak = 0
+            if success and confidence > 0.3:
+                estimator.update(T_WC)
 
             T_WC = estimator.get_pose()
 
-            if success and confidence > 0.4:
+            if success and confidence > 0.5:
                 if mapper.should_integrate(T_WC, t_cam):
                     mapper.integrate(color, depth_m, T_WC, t_cam)
 

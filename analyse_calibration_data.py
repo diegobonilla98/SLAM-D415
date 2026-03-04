@@ -99,11 +99,21 @@ dp = meta["depth_proc"]
 print(f"  Camera: {cam['width']}x{cam['height']}@{cam['fps']}fps")
 print(f"  Intrinsics: fx={cam['fx']:.2f}  fy={cam['fy']:.2f}  cx={cam['cx']:.2f}  cy={cam['cy']:.2f}")
 print(f"  Depth scale: {cam['depth_scale']}")
-print(f"  VO depth range: [{vp['min_depth']}, {vp['max_depth']}]m  maxDepthDiff={vp.get('max_depth_diff', '?')}m")
-print(f"  VO iterations: {vp['iter_counts']}  gradients: {vp['min_gradient_magnitudes']}  maxPtsPart={vp.get('max_points_part', '?')}")
-print(f"  VO limits: max_step_t={vp['max_step_translation']}m  max_step_r={vp['max_step_rotation_deg']:.1f}deg")
-print(f"  VO keyframe: max_frames={vp['keyframe_max_frames']}  t_thr={vp['keyframe_translation_thr']}m  r_thr={vp['keyframe_rotation_deg_thr']}deg")
-print(f"  VO confidence threshold: {vp.get('confidence_threshold', 0.25)}  fail_streak_reset={vp.get('fail_streak_reset', '?')}")
+vo_method = vp.get("method", "rgbd_odometry")
+print(f"  VO method: {vo_method}")
+print(f"  VO depth range: [{vp['min_depth']}, {vp['max_depth']}]m")
+if vo_method == "lk_pnp_ransac":
+    print(f"  VO features: max={vp.get('max_features','?')}  min_inliers={vp.get('min_inliers','?')}  "
+          f"reproj_err={vp.get('reprojection_error','?')}px  ransac_iter={vp.get('ransac_iters','?')}")
+    print(f"  KF policy: min_tracked={vp.get('kf_min_tracked','?')}  max_frames={vp.get('kf_max_frames','?')}  "
+          f"max_t={vp.get('kf_max_translation','?')}m  max_r={vp.get('kf_max_rotation_deg','?')}deg")
+else:
+    print(f"  VO: iter={vp.get('iter_counts','?')}  gradients={vp.get('min_gradient_magnitudes','?')}  "
+          f"maxPtsPart={vp.get('max_points_part', '?')}  maxDepthDiff={vp.get('max_depth_diff', '?')}m")
+    print(f"  VO limits: max_step_t={vp.get('max_step_translation','?')}m  max_step_r={vp.get('max_step_rotation_deg','?')}deg")
+    print(f"  VO keyframe: max_frames={vp.get('keyframe_max_frames','?')}  t_thr={vp.get('keyframe_translation_thr','?')}m  "
+          f"r_thr={vp.get('keyframe_rotation_deg_thr','?')}deg")
+print(f"  VO confidence threshold: {vp.get('confidence_threshold', 0.25)}")
 dp_filter = dp.get("filter", None)
 if dp_filter and dp_filter != "none":
     print(f"  DepthProc: filter={dp_filter}  depth=[{dp.get('min_depth', '?')}, {dp.get('max_depth', '?')}]m")
