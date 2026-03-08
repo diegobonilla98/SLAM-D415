@@ -101,10 +101,10 @@ class SLAMPipeline:
         min_depth_m=0.25,
         max_depth_m=6.0,
         init_window_s=1.0,
-        sigma_gyro=1e-3,
-        sigma_accel=1e-2,
-        sigma_bg=1e-5,
-        sigma_ba=1e-4,
+        sigma_gyro=6.45e-4,
+        sigma_accel=1.59e-2,
+        sigma_bg=6.45e-6,
+        sigma_ba=1.59e-4,
     ):
         self._cam = cam
 
@@ -125,21 +125,10 @@ class SLAMPipeline:
         self._cx = np.float32(cx)
         self._cy = np.float32(cy)
 
-        dist = np.zeros(5, dtype=np.float64)
-        if cd is not None:
-            dist[0] = cd.k1 if hasattr(cd, 'k1') else 0.0
-            dist[1] = cd.k2 if hasattr(cd, 'k2') else 0.0
-            dist[2] = cd.p1 if hasattr(cd, 'p1') else 0.0
-            dist[3] = cd.p2 if hasattr(cd, 'p2') else 0.0
-            dist[4] = cd.k3 if hasattr(cd, 'k3') else 0.0
-
         self._depth_proc = DepthProcessor(min_depth_m=min_depth_m, max_depth_m=max_depth_m)
 
-        vo_size = (self._color_w, self._color_h)
         self._vo = VisualOdometry(
             camera_matrix=self._K,
-            dist_coeffs=dist,
-            vo_image_size=vo_size,
             min_depth=min_depth_m,
             max_depth=max_depth_m,
         )
@@ -195,6 +184,7 @@ class SLAMPipeline:
         t_prev_us = 0
         frame_count = 0
         frame_times = deque(maxlen=60)
+        init_imu_buffer = deque()
         estimator = self._estimator
         depth_process = self._depth_proc.process
         vo_compute = self._vo.compute
@@ -217,23 +207,39 @@ class SLAMPipeline:
             n_imu = len(imu_chunk)
 
             if not estimator.is_initialized():
-                if n_imu >= 20:
-                    ok = estimator.initialize_from_imu_window(imu_chunk)
+                for sample in imu_chunk:
+                    init_imu_buffer.append(sample)
+
+                if len(init_imu_buffer) > 0:
+                    t_min_us = init_imu_buffer[0].t_us
+                    t_max_us = init_imu_buffer[-1].t_us
+                    target_window_us = int(estimator.init_window_s * 1e6)
+                    while len(init_imu_buffer) > 0 and (t_max_us - init_imu_buffer[0].t_us) > target_window_us:
+                        init_imu_buffer.popleft()
+
+                if len(init_imu_buffer) >= 20:
+                    ok = estimator.initialize_from_imu_window(list(init_imu_buffer))
                     if ok:
+                        init_imu_buffer.clear()
                         t_prev_us = t_k_us
                         continue
                 t_prev_us = t_k_us
 
                 empty_result = SLAMResult(
                     timestamp=t_k_us * 1e-6,
+                    frame_count=frame_count,
                     tracking_state=TRACKING_INITIALIZING,
-                    imu_samples_used=n_imu,
+                    imu_samples_used=len(init_imu_buffer),
                 )
                 with self._result_lock:
                     self._result = empty_result
+                frame_count += 1
                 continue
 
-            estimator.propagate(imu_chunk)
+            have_visual_anchor = estimator.get_visual_update_count() > 0
+
+            if have_visual_anchor:
+                estimator.propagate(imu_chunk)
 
             T_WC_pred = estimator.get_camera_pose()
 
@@ -242,24 +248,30 @@ class SLAMPipeline:
             if np.count_nonzero(depth_m) < depth_m.size * 0.05:
                 frames_since_visual += 1
                 t_prev_us = t_k_us
-                T_WC = estimator.get_camera_pose()
+                T_WC = estimator.get_camera_pose() if have_visual_anchor else np.eye(4, dtype=np.float64)
                 frame_pts, frame_cols = self._backproject_frame(rgbd.color_bgr, depth_m, T_WC)
                 self._publish_result(
                     t_k_us, T_WC, 0.0, frame_pts, frame_cols,
                     frame_count, frame_times, n_imu, 0, 0.0,
-                    TRACKING_IMU_ONLY, frames_since_visual,
+                    TRACKING_IMU_ONLY if have_visual_anchor else TRACKING_INITIALIZING,
+                    frames_since_visual,
                 )
                 frame_count += 1
                 continue
 
+            if frames_since_visual >= 15:
+                self._vo.reset()
+                frames_since_visual = 0
+
             color_bgr = rgbd.color_bgr
             gray = cv2.cvtColor(color_bgr, cv2.COLOR_BGR2GRAY)
             gray = self._vo.undistort(gray)
+            depth_vo = self._vo.remap_depth(depth_m)
 
-            vo_result = vo_compute(gray, depth_m, T_WC_pred=T_WC_pred)
+            vo_result = vo_compute(gray, depth_vo, T_WC_pred=T_WC_pred)
 
-            tracking_state = TRACKING_IMU_ONLY
-            if vo_result.success and vo_result.confidence > 0.1:
+            tracking_state = TRACKING_IMU_ONLY if have_visual_anchor else TRACKING_INITIALIZING
+            if vo_result.success and vo_result.n_inliers >= 15 and (vo_result.confidence > 0.05 or not have_visual_anchor):
                 estimator.update_visual(vo_result)
                 tracking_state = TRACKING_VISUAL_INERTIAL
                 frames_since_visual = 0

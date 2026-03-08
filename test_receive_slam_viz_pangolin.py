@@ -21,8 +21,6 @@ TRAJ_CONFIDENCE = 0.20
 INTEGRATE_CONFIDENCE = 0.30
 STATUS_PERIOD_S = 0.5
 
-# Receiver-side stabilization. Keep these conservative to avoid fighting
-# good upstream tracking while still rejecting catastrophic jumps.
 ENABLE_RECEIVER_STABILIZER = True
 MAX_TRANSLATION_SPEED_MPS = 2.5
 MAX_ROTATION_SPEED_DPS = 260.0
@@ -31,7 +29,11 @@ MIN_ROTATION_STEP_DEG = 4.0
 JUMP_FACTOR = 2.5
 SAVE_DIR = Path("saved_pointclouds")
 
-def unpack_result(header_bytes, pts_bytes, cols_bytes):
+def unpack_result(frame_bytes):
+    if len(frame_bytes) < HEADER_SIZE:
+        return None
+
+    header_bytes = frame_bytes[:HEADER_SIZE]
     vals = struct.unpack(HEADER_FORMAT, header_bytes)
     idx = 0
 
@@ -72,6 +74,15 @@ def unpack_result(header_bytes, pts_bytes, cols_bytes):
     pose_cov_diag = np.array(vals[idx: idx + 6], dtype=np.float64)
     idx += 6
     tracking_state = TRACKING_STATE_NAMES.get(int(vals[idx]), "unknown")
+
+    payload = frame_bytes[HEADER_SIZE:]
+    pts_nbytes = max(0, n_pts) * 12
+    cols_nbytes = max(0, n_pts) * 3
+    if len(payload) < pts_nbytes + cols_nbytes:
+        return None
+
+    pts_bytes = payload[:pts_nbytes]
+    cols_bytes = payload[pts_nbytes:pts_nbytes + cols_nbytes]
 
     max_pts_by_geom = len(pts_bytes) // 12
     max_pts_by_color = len(cols_bytes) // 3
@@ -155,11 +166,11 @@ def voxel_downsample_np(points, colors, voxel_size):
     return points[keep_idx], colors[keep_idx]
 
 
-def recv_latest_multipart(sock):
+def recv_latest_frame(sock):
     latest = None
     while True:
         try:
-            latest = sock.recv_multipart(flags=zmq.NOBLOCK)
+            latest = sock.recv(flags=zmq.NOBLOCK)
         except zmq.Again:
             break
     return latest
@@ -354,7 +365,8 @@ def clamp_pose_step(prev_T, curr_T, max_trans_step_m, max_rot_step_deg):
 def main():
     ctx = zmq.Context.instance()
     sock = ctx.socket(zmq.PULL)
-    sock.setsockopt(zmq.RCVHWM, 2)
+    sock.setsockopt(zmq.CONFLATE, 1)
+    sock.setsockopt(zmq.RCVHWM, 1)
     sock.setsockopt(zmq.LINGER, 0)
     sock.bind(f"tcp://*:{PORT}")
 
@@ -435,9 +447,9 @@ def main():
                         print(f"Failed to save point cloud: {e}")
             last_save_toggle = save_toggle
 
-            parts = recv_latest_multipart(sock)
+            frame_bytes = recv_latest_frame(sock)
 
-            if parts is None or len(parts) < 3:
+            if frame_bytes is None:
                 now = time.monotonic()
                 if now - last_status_t >= STATUS_PERIOD_S:
                     print(
@@ -449,11 +461,9 @@ def main():
                 time.sleep(0.005)
                 continue
 
-            header_bytes, pts_bytes, cols_bytes = parts[0], parts[1], parts[2]
-            if len(header_bytes) != HEADER_SIZE:
+            result = unpack_result(frame_bytes)
+            if result is None:
                 continue
-
-            result = unpack_result(header_bytes, pts_bytes, cols_bytes)
             conf = result["confidence"]
             fc = result["frame_count"]
             rx_count_total += 1

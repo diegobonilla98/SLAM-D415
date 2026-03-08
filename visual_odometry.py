@@ -75,6 +75,7 @@ class VisualOdometry:
                 self.K_orig, self.dist_coeffs, None, new_K, (w, h), cv2.CV_16SC2,
             )
             self.K = new_K.astype(np.float64)
+            self.dist_coeffs = np.zeros(5, dtype=np.float64)
             self._vo_size = (w, h)
 
         self.fx = self.K[0, 0]
@@ -122,6 +123,11 @@ class VisualOdometry:
             return cv2.remap(img, self._undist_maps[0], self._undist_maps[1], cv2.INTER_LINEAR)
         return img
 
+    def remap_depth(self, depth_m):
+        if self._undist_maps is not None:
+            return cv2.remap(depth_m, self._undist_maps[0], self._undist_maps[1], cv2.INTER_NEAREST)
+        return depth_m
+
     def compute(self, gray_u8, depth_m, T_WC_pred=None, rot_prior=None, trans_prior=None):
         gray_eq = self._clahe.apply(gray_u8)
 
@@ -130,17 +136,19 @@ class VisualOdometry:
             if len(pts_3d) < self.min_inliers:
                 return VOResult(success=False, T_WC=self._T_WC.copy())
 
+            init_pose = T_WC_pred.copy() if T_WC_pred is not None else _EYE4.copy()
+
             self._kf_gray = gray_eq.copy()
             self._kf_pts_2d = pts_2d
             self._kf_pts_3d = pts_3d
-            self._kf_T_WK = _EYE4.copy()
+            self._kf_T_WK = init_pose
 
             self._prev_gray = gray_eq.copy()
             self._prev_pts_2d = pts_2d.copy()
             self._prev_pts_3d = pts_3d.copy()
-            self._prev_T_WC = _EYE4.copy()
+            self._prev_T_WC = init_pose.copy()
 
-            self._T_WC = _EYE4.copy()
+            self._T_WC = init_pose.copy()
             self._frames_since_kf = 0
             self._initialized = True
             return VOResult(
@@ -221,16 +229,12 @@ class VisualOdometry:
         confidence = 0.0
         if success:
             confidence = float(np.clip(
-                inlier_ratio_final * np.exp(-rmse_final / self.tau_rmse) * s_imu,
+                inlier_ratio_final * np.exp(-rmse_final / self.tau_rmse),
                 0.0, 1.0,
             ))
 
         meas_sigma_r = self.sigma_r0 * (1.0 + rmse_final) / max(1.0, np.sqrt(n_inliers_final))
         meas_sigma_t = self.sigma_t0 * (1.0 + rmse_final) / max(1.0, np.sqrt(n_inliers_final))
-        if s_imu < 0.5:
-            scale = 2.0 / max(s_imu, 0.01)
-            meas_sigma_r *= scale
-            meas_sigma_t *= scale
         R_meas = np.array([
             meas_sigma_r ** 2, meas_sigma_r ** 2, meas_sigma_r ** 2,
             meas_sigma_t ** 2, meas_sigma_t ** 2, meas_sigma_t ** 2,
@@ -247,9 +251,8 @@ class VisualOdometry:
         self._frames_since_kf += 1
 
         if success:
-            imu_consistent = s_imu > 0.3 if T_WC_pred is not None else True
             need_kf = used_fallback or self._need_new_keyframe(n_inliers_final, T_WC_new)
-            if need_kf and len(prev_pts_3d) >= self.min_inliers and imu_consistent:
+            if need_kf and len(prev_pts_3d) >= self.min_inliers:
                 self._kf_gray = gray_eq.copy()
                 self._kf_pts_2d = prev_pts_2d.copy()
                 self._kf_pts_3d = prev_pts_3d.copy()

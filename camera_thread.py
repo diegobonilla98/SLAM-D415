@@ -26,11 +26,11 @@ class IMUSample:
 
 @dataclass
 class CalibrationBundle:
-    color_intrinsic: OBCameraIntrinsic
-    color_distortion: OBCameraDistortion
-    depth_intrinsic: OBCameraIntrinsic
-    depth_distortion: OBCameraDistortion
-    depth_to_color_extrinsic: OBD2CTransform
+    color_intrinsic: object
+    color_distortion: object
+    depth_intrinsic: object
+    depth_distortion: object
+    depth_to_color_extrinsic: object
     accel_intrinsic: object
     gyro_intrinsic: object
     depth_scale: float
@@ -84,21 +84,59 @@ class GeminiThread:
 
         self._setup_profiles()
 
+    def _collection_count(self, collection):
+        if collection is None:
+            return 0
+        if hasattr(collection, "get_count"):
+            return int(collection.get_count())
+        return len(collection)
+
+    def _collection_get(self, collection, index, getter_name):
+        if hasattr(collection, getter_name):
+            return getattr(collection, getter_name)(index)
+        return collection[index]
+
+    def _safe_get_default_video_profile(self, profile_list):
+        if profile_list is None:
+            return None
+        if hasattr(profile_list, "get_default_video_stream_profile"):
+            return profile_list.get_default_video_stream_profile()
+        if self._collection_count(profile_list) == 0:
+            return None
+        return profile_list[0]
+
+    def _safe_timestamp_us(self, frame):
+        if frame is None:
+            return 0
+        if hasattr(frame, "get_timestamp_us"):
+            return int(frame.get_timestamp_us())
+        if hasattr(frame, "get_timestamp"):
+            return int(frame.get_timestamp() * 1000.0)
+        return 0
+
+    def _normalize_depth_scale(self, scale):
+        scale = float(scale)
+        if scale <= 0.0:
+            return 0.001
+        if scale > 0.05:
+            return scale * 1e-3
+        return scale
+
     def _setup_profiles(self):
         color_profiles = self._pipeline.get_stream_profile_list(OBSensorType.COLOR_SENSOR)
-        self._color_profile = color_profiles.get_default_video_stream_profile()
+        self._color_profile = self._safe_get_default_video_profile(color_profiles)
         self._config.enable_stream(self._color_profile)
 
         depth_profiles = self._pipeline.get_stream_profile_list(OBSensorType.DEPTH_SENSOR)
 
         d2c_list = self._pipeline.get_d2c_depth_profile_list(self._color_profile, OBAlignMode.HW_MODE)
-        if d2c_list is not None and d2c_list.get_count() > 0:
-            self._depth_profile = d2c_list.get_default_video_stream_profile()
+        if self._collection_count(d2c_list) > 0:
+            self._depth_profile = self._safe_get_default_video_profile(d2c_list)
             self._config.enable_stream(self._depth_profile)
             self._config.set_align_mode(OBAlignMode.HW_MODE)
             self._hw_d2c = True
         else:
-            self._depth_profile = depth_profiles.get_default_video_stream_profile()
+            self._depth_profile = self._safe_get_default_video_profile(depth_profiles)
             self._config.enable_stream(self._depth_profile)
             self._align_filter = AlignFilter(align_to_stream=OBStreamType.COLOR_STREAM)
             self._hw_d2c = False
@@ -112,26 +150,36 @@ class GeminiThread:
 
         if self._depth_work_mode_name is not None:
             mode_list = device.get_depth_work_mode_list()
-            for i in range(mode_list.get_count()):
-                mode = mode_list.get_depth_work_mode_by_index(i)
-                if mode.name == self._depth_work_mode_name:
-                    device.set_depth_work_mode(mode.name)
+            for i in range(self._collection_count(mode_list)):
+                mode = self._collection_get(mode_list, i, "get_depth_work_mode_by_index")
+                mode_name = getattr(mode, "name", mode)
+                if mode_name == self._depth_work_mode_name:
+                    device.set_depth_work_mode(mode_name)
                     break
 
-        device.set_int_property(OBPropertyID.OB_PROP_MIN_DEPTH_INT, self._min_depth_mm)
-        device.set_int_property(OBPropertyID.OB_PROP_MAX_DEPTH_INT, self._max_depth_mm)
+        self._try_set_int_property(device, OBPropertyID.OB_PROP_MIN_DEPTH_INT, self._min_depth_mm)
+        self._try_set_int_property(device, OBPropertyID.OB_PROP_MAX_DEPTH_INT, self._max_depth_mm)
 
         depth_sensor = device.get_sensor(OBSensorType.DEPTH_SENSOR)
         filter_list = depth_sensor.get_recommended_filters()
         self._depth_filters = []
         if filter_list is not None:
-            for i in range(filter_list.get_count()):
-                f = filter_list.get_filter(i)
-                if f.is_enabled():
+            for i in range(self._collection_count(filter_list)):
+                f = self._collection_get(filter_list, i, "get_filter")
+                if not hasattr(f, "process"):
+                    continue
+                if not hasattr(f, "is_enabled") or f.is_enabled():
                     self._depth_filters.append(f)
 
         device.timer_sync_with_host()
         self._last_timer_sync = time.monotonic()
+
+    def _try_set_int_property(self, device, prop_id, value):
+        try:
+            device.set_int_property(prop_id, value)
+            return True
+        except Exception:
+            return False
 
     def start(self):
         if self._thread is not None:
@@ -146,11 +194,11 @@ class GeminiThread:
             if frames is not None:
                 df = frames.get_depth_frame()
                 if df is not None and df.get_format() == OBFormat.Y16:
-                    self._depth_scale = df.get_depth_scale()
+                    self._depth_scale = self._normalize_depth_scale(df.get_depth_scale())
                     break
 
         if self._depth_scale is None:
-            self._depth_scale = 1.0
+            self._depth_scale = 0.001
 
         self._stop = False
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -184,7 +232,7 @@ class GeminiThread:
             if accel_raw is not None:
                 accel = accel_raw.as_accel_frame()
                 if accel is not None:
-                    t_us = int(accel.get_timestamp_us())
+                    t_us = self._safe_timestamp_us(accel)
                     xyz = np.array([accel.get_x(), accel.get_y(), accel.get_z()], dtype=np.float64)
                     sample = IMUSample(t_us=t_us, kind="accel", xyz=xyz)
                     with self._lock:
@@ -199,7 +247,7 @@ class GeminiThread:
             if gyro_raw is not None:
                 gyro = gyro_raw.as_gyro_frame()
                 if gyro is not None:
-                    t_us = int(gyro.get_timestamp_us())
+                    t_us = self._safe_timestamp_us(gyro)
                     xyz = np.array([gyro.get_x(), gyro.get_y(), gyro.get_z()], dtype=np.float64)
                     sample = IMUSample(t_us=t_us, kind="gyro", xyz=xyz)
                     with self._lock:
@@ -242,7 +290,7 @@ class GeminiThread:
             dh = depth_frame.get_height()
             depth_u16 = np.frombuffer(depth_frame.get_data(), dtype=np.uint16).reshape((dh, dw)).copy()
 
-            t_us = int(depth_frame.get_timestamp_us())
+            t_us = self._safe_timestamp_us(depth_frame)
             self._frame_id += 1
 
             sample = RGBDSample(

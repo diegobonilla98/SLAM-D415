@@ -26,10 +26,12 @@ HEADER_STRUCT = struct.Struct(HEADER_FMT)
 
 ctx = zmq.Context.instance()
 sock = ctx.socket(zmq.PUSH)
-sock.setsockopt(zmq.SNDHWM, 2)
 sock.setsockopt(zmq.LINGER, 0)
 if USE_QUEUE:
     sock.setsockopt(zmq.SNDHWM, 100)
+else:
+    sock.setsockopt(zmq.CONFLATE, 1)
+    sock.setsockopt(zmq.SNDHWM, 1)
 sock.connect(f"tcp://{PC_IP}:{PORT}")
 print(f"ZMQ connected to tcp://{PC_IP}:{PORT}")
 
@@ -78,7 +80,7 @@ def pack_result(r):
         pts_bytes = b''
         cols_bytes = b''
 
-    return header, pts_bytes, cols_bytes
+    return header + pts_bytes + cols_bytes
 
 
 last_sent_frame = -1
@@ -95,10 +97,10 @@ try:
             time.sleep(0.001)
             continue
 
-        header, pts_bytes, cols_bytes = pack_result(result)
+        frame_bytes = pack_result(result)
 
         try:
-            sock.send_multipart([header, pts_bytes, cols_bytes], copy=False, flags=zmq.NOBLOCK)
+            sock.send(frame_bytes, copy=False, flags=zmq.NOBLOCK)
             last_sent_frame = result.frame_count
         except zmq.Again:
             dropped += 1
