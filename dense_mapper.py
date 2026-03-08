@@ -2,7 +2,7 @@ import numpy as np
 
 
 class DenseMapper:
-    def __init__(self, voxel_size=0.01, depth_min=0.3, depth_max=4.0,
+    def __init__(self, voxel_size=0.01, depth_min=0.25, depth_max=6.0,
                  width=640, height=480, fx=0.0, fy=0.0, cx=0.0, cy=0.0,
                  max_points=500000):
         self.voxel_size = voxel_size

@@ -3,7 +3,7 @@ import time
 import cv2
 import numpy as np
 
-from camera_thread import RealSenseThread
+from camera_thread import GeminiThread
 from depth_processor import DepthProcessor
 
 CAM_WIDTH = 640
@@ -103,16 +103,17 @@ def estimate_flow_px(gray_prev, gray_curr):
 
 
 def main():
-    cam = RealSenseThread(width=CAM_WIDTH, height=CAM_HEIGHT, fps=CAM_FPS)
+    cam = GeminiThread()
 
     try:
         print("Starting camera...")
         cam.start()
-        time.sleep(0.5)
+        time.sleep(1.0)
 
-        intr = cam.color_intrinsics
-        K = np.array([[intr.fx, 0.0, intr.ppx], [0.0, intr.fy, intr.ppy], [0.0, 0.0, 1.0]], dtype=np.float64)
-        depth_proc = DepthProcessor(depth_scale=cam.depth_scale)
+        calib = cam.get_calibration()
+        ci = calib.color_intrinsic
+        K = np.array([[ci.fx, 0.0, ci.cx], [0.0, ci.fy, ci.cy], [0.0, 0.0, 1.0]], dtype=np.float64)
+        depth_proc = DepthProcessor()
 
         print(f"Warming up ({WARMUP_SECONDS:.0f}s)...")
         time.sleep(WARMUP_SECONDS)
@@ -121,19 +122,18 @@ def main():
         ref_gray = None
         ref_depth = None
         ref_pts = None
-        last_cam_t = 0.0
+        last_cam_t = 0
 
         baseline_end = time.monotonic() + BASELINE_SECONDS
         while time.monotonic() < baseline_end:
-            s = cam.get_latest()
-            if s is not None:
-                t_cam, color, depth_raw = s
-                if t_cam > last_cam_t:
-                    last_cam_t = t_cam
-                    ref_depth = depth_proc.process(depth_raw)
-                    ref_gray = cv2.cvtColor(color, cv2.COLOR_BGR2GRAY)
-                    ref_pts = detect_features(ref_gray)
-            time.sleep(0.01)
+            s = cam.pop_next_rgbd()
+            if s is not None and s.t_us > last_cam_t:
+                last_cam_t = s.t_us
+                ref_depth, _, _ = depth_proc.process(s.depth_u16, s.depth_scale)
+                ref_gray = cv2.cvtColor(s.color_bgr, cv2.COLOR_BGR2GRAY)
+                ref_pts = detect_features(ref_gray)
+            else:
+                time.sleep(0.01)
 
         if ref_gray is None:
             print("No camera frames received during baseline.")
@@ -156,19 +156,18 @@ def main():
         prev_gray_motion = None
 
         while True:
-            s = cam.get_latest()
+            s = cam.pop_next_rgbd()
             if s is None:
                 time.sleep(0.005)
                 continue
-            t_cam, color, depth_raw = s
-            if t_cam <= last_cam_t_main:
+            if s.t_us <= last_cam_t_main:
                 time.sleep(0.001)
                 continue
-            last_cam_t_main = t_cam
+            last_cam_t_main = s.t_us
             frame_count += 1
 
-            depth_m = depth_proc.process(depth_raw)
-            gray = cv2.cvtColor(color, cv2.COLOR_BGR2GRAY)
+            depth_m, _, _ = depth_proc.process(s.depth_u16, s.depth_scale)
+            gray = cv2.cvtColor(s.color_bgr, cv2.COLOR_BGR2GRAY)
 
             translation, n_tracked = track_translation(ref_gray, ref_depth, gray, depth_m, ref_pts, K)
             dt = float(np.linalg.norm(translation)) if translation is not None else float("nan")

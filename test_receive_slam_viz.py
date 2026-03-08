@@ -6,8 +6,10 @@ import open3d as o3d
 import zmq
 
 PORT = 5555
-HEADER_FORMAT = "<d 16d 3d 9d 4d 3d d d i i"
+HEADER_FORMAT = "<d 16d 3d 9d 4d 3d d d i i  i d i 3d 3d 3d 6d i"
 HEADER_SIZE = struct.calcsize(HEADER_FORMAT)
+
+TRACKING_STATE_NAMES = {0: "initializing", 1: "imu_only", 2: "visual_inertial"}
 
 MAX_MAP_POINTS = 2_000_000
 VOXEL_DOWN = 0.005
@@ -22,27 +24,26 @@ def unpack_result(header_bytes, pts_bytes, cols_bytes):
     vals = struct.unpack(HEADER_FORMAT, header_bytes)
     idx = 0
 
-    timestamp = vals[idx]
-    idx += 1
+    timestamp = vals[idx]; idx += 1
+    T_WC = np.array(vals[idx:idx + 16], dtype=np.float64).reshape(4, 4); idx += 16
+    position = np.array(vals[idx:idx + 3], dtype=np.float64); idx += 3
+    rotation_matrix = np.array(vals[idx:idx + 9], dtype=np.float64).reshape(3, 3); idx += 9
+    quaternion = np.array(vals[idx:idx + 4], dtype=np.float64); idx += 4
+    euler_deg = np.array(vals[idx:idx + 3], dtype=np.float64); idx += 3
+    confidence = vals[idx]; idx += 1
+    fps = vals[idx]; idx += 1
+    frame_count = int(vals[idx]); idx += 1
+    n_pts = int(vals[idx]); idx += 1
 
-    T_WC = np.array(vals[idx : idx + 16], dtype=np.float64).reshape(4, 4)
-    idx += 16
-    position = np.array(vals[idx : idx + 3], dtype=np.float64)
-    idx += 3
-    rotation_matrix = np.array(vals[idx : idx + 9], dtype=np.float64).reshape(3, 3)
-    idx += 9
-    quaternion = np.array(vals[idx : idx + 4], dtype=np.float64)
-    idx += 4
-    euler_deg = np.array(vals[idx : idx + 3], dtype=np.float64)
-    idx += 3
-
-    confidence = vals[idx]
-    idx += 1
-    fps = vals[idx]
-    idx += 1
-    frame_count = vals[idx]
-    idx += 1
-    n_pts = vals[idx]
+    n_inliers = int(vals[idx]); idx += 1
+    reproj_rmse = vals[idx]; idx += 1
+    imu_samples_used = int(vals[idx]); idx += 1
+    gyro_bias = np.array(vals[idx:idx + 3], dtype=np.float64); idx += 3
+    accel_bias = np.array(vals[idx:idx + 3], dtype=np.float64); idx += 3
+    velocity = np.array(vals[idx:idx + 3], dtype=np.float64); idx += 3
+    pose_cov_diag = np.array(vals[idx:idx + 6], dtype=np.float64); idx += 6
+    tracking_state_int = int(vals[idx]); idx += 1
+    tracking_state = TRACKING_STATE_NAMES.get(tracking_state_int, "unknown")
 
     max_pts_by_geom = len(pts_bytes) // 12
     max_pts_by_color = len(cols_bytes) // 3
@@ -67,6 +68,14 @@ def unpack_result(header_bytes, pts_bytes, cols_bytes):
         "frame_count": frame_count,
         "frame_points": frame_points,
         "frame_colors": frame_colors,
+        "n_inliers": n_inliers,
+        "reproj_rmse": reproj_rmse,
+        "imu_samples_used": imu_samples_used,
+        "gyro_bias": gyro_bias,
+        "accel_bias": accel_bias,
+        "velocity": velocity,
+        "pose_cov_diag": pose_cov_diag,
+        "tracking_state": tracking_state,
     }
 
 
@@ -186,13 +195,13 @@ def main():
             last_pts = len(result["frame_points"])
 
             if not got_first_packet:
-                print(f"First packet received: frame={fc} conf={conf:.2f} pts={last_pts}")
+                print(f"First packet received: frame={fc} conf={conf:.2f} pts={last_pts} state={result['tracking_state']}")
                 got_first_packet = True
 
             now = time.monotonic()
             if now - last_status_t >= STATUS_PERIOD_S:
                 hz = rx_count_period / (now - last_status_t)
-                print(f"rx={hz:4.1f}/s total={rx_count_total:6d} last_fc={fc:5d} conf={conf:.2f} pts={last_pts:6d}")
+                print(f"rx={hz:4.1f}/s total={rx_count_total:6d} last_fc={fc:5d} conf={conf:.2f} pts={last_pts:6d} st={result['tracking_state']}")
                 rx_count_period = 0
                 last_status_t = now
 
@@ -287,6 +296,7 @@ def main():
                 f"pos=[{pos[0]:+7.3f} {pos[1]:+7.3f} {pos[2]:+7.3f}] "
                 f"rpy=[{e[0]:+6.1f} {e[1]:+6.1f} {e[2]:+6.1f}] "
                 f"conf={conf:.2f} map={n_map:7d} traj={n_traj:5d} "
+                f"inl={result['n_inliers']:3d} st={result['tracking_state']} "
                 f"fps={result['fps']:.1f}"
             )
 

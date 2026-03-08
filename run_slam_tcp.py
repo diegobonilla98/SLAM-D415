@@ -1,6 +1,9 @@
 import os
-os.environ.setdefault('OPENBLAS_NUM_THREADS', '4')
-os.environ.setdefault('OMP_NUM_THREADS', '4')
+CPU_THREADS = "8"
+os.environ.setdefault('OPENBLAS_NUM_THREADS', CPU_THREADS)
+os.environ.setdefault('OMP_NUM_THREADS', CPU_THREADS)
+os.environ.setdefault('MKL_NUM_THREADS', CPU_THREADS)
+os.environ.setdefault('NUMEXPR_NUM_THREADS', CPU_THREADS)
 
 import time
 import struct
@@ -8,16 +11,18 @@ import struct
 import numpy as np
 import zmq
 
-from camera_thread import RealSenseThread
+from camera_thread import GeminiThread
 from slam_pipeline import SLAMPipeline
 
 PC_IP = "192.168.1.35"
 PORT = 5555
 VOXEL_SIZE = 0.01
-CAM_WIDTH = 640
-CAM_HEIGHT = 480
-CAM_FPS = 30
 USE_QUEUE = False
+
+TRACKING_STATE_MAP = {"initializing": 0, "imu_only": 1, "visual_inertial": 2}
+
+HEADER_FMT = '<d 16d 3d 9d 4d 3d d d i i  i d i 3d 3d 3d 6d i'
+HEADER_STRUCT = struct.Struct(HEADER_FMT)
 
 ctx = zmq.Context.instance()
 sock = ctx.socket(zmq.PUSH)
@@ -28,10 +33,10 @@ if USE_QUEUE:
 sock.connect(f"tcp://{PC_IP}:{PORT}")
 print(f"ZMQ connected to tcp://{PC_IP}:{PORT}")
 
-cam = RealSenseThread(width=CAM_WIDTH, height=CAM_HEIGHT, fps=CAM_FPS)
-print("Starting RealSense...")
+cam = GeminiThread()
+print("Starting Gemini 2L...")
 cam.start()
-time.sleep(0.5)
+time.sleep(1.0)
 
 slam = SLAMPipeline(cam, voxel_size=VOXEL_SIZE)
 print("Starting SLAM pipeline...")
@@ -40,12 +45,10 @@ print("Warming up (2s settle)...")
 time.sleep(2.0)
 print("SLAM running. Press Ctrl+C to stop.\n")
 
-HEADER_FMT = '<d 16d 3d 9d 4d 3d d d i i'
-HEADER_STRUCT = struct.Struct(HEADER_FMT)
-
 
 def pack_result(r):
     n_pts = len(r.frame_points) if r.frame_points is not None else 0
+    ts_int = TRACKING_STATE_MAP.get(r.tracking_state, 0)
 
     header = HEADER_STRUCT.pack(
         r.timestamp,
@@ -58,6 +61,14 @@ def pack_result(r):
         r.fps,
         r.frame_count,
         n_pts,
+        r.n_inliers,
+        r.reproj_rmse,
+        r.imu_samples_used,
+        *r.gyro_bias.tolist(),
+        *r.accel_bias.tolist(),
+        *r.velocity.tolist(),
+        *r.pose_cov_diag.tolist(),
+        ts_int,
     )
 
     if n_pts > 0:
@@ -104,6 +115,8 @@ try:
             f"pos=[{p[0]:+7.3f} {p[1]:+7.3f} {p[2]:+7.3f}] "
             f"rpy=[{e[0]:+6.1f} {e[1]:+6.1f} {e[2]:+6.1f}] "
             f"conf={result.confidence:.2f} pts={n:6d} "
+            f"inl={result.n_inliers:3d} rmse={result.reproj_rmse:.2f} "
+            f"imu={result.imu_samples_used:3d} st={result.tracking_state} "
             f"fps={result.fps:.1f}{drop_tag}"
         )
 

@@ -8,7 +8,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from depth_processor import DepthProcessor
-from camera_thread import RealSenseThread
+from camera_thread import GeminiThread
 from visual_odometry import VisualOdometry
 
 CAM_WIDTH = 640
@@ -136,19 +136,19 @@ def compute_depth_temporal_noise(buf):
 
 def warmup_vo(cam, depth_proc, K, seconds):
     vo = VisualOdometry(K)
-    last_cam_t = 0.0
+    last_cam_t = 0
     prev_gray = None
     t0 = time.monotonic()
     while time.monotonic() - t0 < seconds:
-        s = cam.get_latest()
-        if s is not None and s[0] > last_cam_t:
-            t_cam, color, depth_raw = s
-            last_cam_t = t_cam
-            depth_m = depth_proc.process(depth_raw)
-            gray = cv2.cvtColor(color, cv2.COLOR_BGR2GRAY)
+        s = cam.pop_next_rgbd()
+        if s is not None and s.t_us > last_cam_t:
+            last_cam_t = s.t_us
+            depth_m, _, _ = depth_proc.process(s.depth_u16, s.depth_scale)
+            gray = cv2.cvtColor(s.color_bgr, cv2.COLOR_BGR2GRAY)
             vo.compute(gray, depth_m)
             prev_gray = gray
-        time.sleep(0.005)
+        else:
+            time.sleep(0.005)
     return prev_gray, last_cam_t
 
 
@@ -158,19 +158,22 @@ def _vo_loop(cam, depth_proc, K, last_cam_t, prev_gray, stop_fn):
     frames = []
 
     while not stop_fn():
-        s = cam.get_latest()
-        if s is None or s[0] <= last_cam_t:
+        s = cam.pop_next_rgbd()
+        if s is None or s.t_us <= last_cam_t:
             time.sleep(0.003)
             continue
 
-        t_cam, color, depth_raw = s
-        last_cam_t = t_cam
-        depth_m = depth_proc.process(depth_raw)
-        gray = cv2.cvtColor(color, cv2.COLOR_BGR2GRAY)
+        last_cam_t = s.t_us
+        depth_m, _, _ = depth_proc.process(s.depth_u16, s.depth_scale)
+        gray = cv2.cvtColor(s.color_bgr, cv2.COLOR_BGR2GRAY)
 
-        success, T_WC, confidence = vo.compute(gray, depth_m)
+        vo_result = vo.compute(gray, depth_m)
+        success = vo_result.success
+        T_WC = vo_result.T_WC
+        confidence = vo_result.confidence
 
         T_WC_used = T_WC if success and confidence > CONF_THRESHOLD else T_WC_prev
+        t_cam = float(s.t_us * 1e-6)
         frame = record_frame(t_cam, success, confidence, T_WC_prev, T_WC_used, depth_m, prev_gray, gray)
         frames.append(frame)
         prev_gray = gray
@@ -208,19 +211,22 @@ def run_static_test(test, cam, depth_proc, K):
     t0 = time.monotonic()
 
     while time.monotonic() - t0 < duration_s:
-        s = cam.get_latest()
-        if s is None or s[0] <= last_cam_t:
+        s = cam.pop_next_rgbd()
+        if s is None or s.t_us <= last_cam_t:
             time.sleep(0.003)
             continue
 
-        t_cam, color, depth_raw = s
-        last_cam_t = t_cam
-        depth_m = depth_proc.process(depth_raw)
-        gray = cv2.cvtColor(color, cv2.COLOR_BGR2GRAY)
+        last_cam_t = s.t_us
+        depth_m, _, _ = depth_proc.process(s.depth_u16, s.depth_scale)
+        gray = cv2.cvtColor(s.color_bgr, cv2.COLOR_BGR2GRAY)
 
-        success, T_WC, confidence = vo.compute(gray, depth_m)
+        vo_result = vo.compute(gray, depth_m)
+        success = vo_result.success
+        T_WC = vo_result.T_WC
+        confidence = vo_result.confidence
 
         T_WC_used = T_WC if success and confidence > CONF_THRESHOLD else T_WC_prev
+        t_cam = float(s.t_us * 1e-6)
         frame = record_frame(t_cam, success, confidence, T_WC_prev, T_WC_used, depth_m, prev_gray, gray)
         frames.append(frame)
         prev_gray = gray
@@ -273,18 +279,21 @@ def run_motion_test(test, cam, depth_proc, K):
     print(f"  Recording {POST_STILL_SECONDS:.0f}s post-still...")
     t_post = time.monotonic()
     while time.monotonic() - t_post < POST_STILL_SECONDS:
-        s = cam.get_latest()
-        if s is None or s[0] <= last_cam_t:
+        s = cam.pop_next_rgbd()
+        if s is None or s.t_us <= last_cam_t:
             time.sleep(0.003)
             continue
-        t_cam, color, depth_raw = s
-        last_cam_t = t_cam
-        depth_m = depth_proc.process(depth_raw)
-        gray = cv2.cvtColor(color, cv2.COLOR_BGR2GRAY)
+        last_cam_t = s.t_us
+        depth_m, _, _ = depth_proc.process(s.depth_u16, s.depth_scale)
+        gray = cv2.cvtColor(s.color_bgr, cv2.COLOR_BGR2GRAY)
 
-        success, T_WC, confidence = vo.compute(gray, depth_m)
+        vo_result = vo.compute(gray, depth_m)
+        success = vo_result.success
+        T_WC = vo_result.T_WC
+        confidence = vo_result.confidence
 
         T_WC_used = T_WC if success and confidence > CONF_THRESHOLD else T_WC_prev
+        t_cam = float(s.t_us * 1e-6)
         frame = record_frame(t_cam, success, confidence, T_WC_prev, T_WC_used, depth_m, prev_gray, gray)
         frames.append(frame)
         prev_gray = gray
@@ -313,26 +322,27 @@ def run_motion_test(test, cam, depth_proc, K):
 
 
 def main():
-    cam = RealSenseThread(width=CAM_WIDTH, height=CAM_HEIGHT, fps=CAM_FPS)
+    cam = GeminiThread()
     print("Starting camera...")
     cam.start()
-    time.sleep(0.5)
+    time.sleep(1.0)
 
-    intr = cam.color_intrinsics
-    K = np.array([[intr.fx, 0.0, intr.ppx], [0.0, intr.fy, intr.ppy], [0.0, 0.0, 1.0]], dtype=np.float64)
-    depth_proc = DepthProcessor(depth_scale=cam.depth_scale)
+    calib = cam.get_calibration()
+    ci = calib.color_intrinsic
+    K = np.array([[ci.fx, 0.0, ci.cx], [0.0, ci.fy, ci.cy], [0.0, 0.0, 1.0]], dtype=np.float64)
+    depth_proc = DepthProcessor()
 
     vo_ref = VisualOdometry(K)
     metadata = {
         "timestamp": datetime.now().isoformat(),
         "camera": {
-            "width": CAM_WIDTH, "height": CAM_HEIGHT, "fps": CAM_FPS,
-            "fx": float(intr.fx), "fy": float(intr.fy),
-            "cx": float(intr.ppx), "cy": float(intr.ppy),
-            "depth_scale": float(cam.depth_scale),
+            "width": calib.color_width, "height": calib.color_height,
+            "fx": float(ci.fx), "fy": float(ci.fy),
+            "cx": float(ci.cx), "cy": float(ci.cy),
+            "depth_scale": float(calib.depth_scale),
         },
         "vo_params": {
-            "method": "lk_pnp_ransac",
+            "method": "lk_pnp_ransac_vio",
             "min_depth": vo_ref.min_depth,
             "max_depth": vo_ref.max_depth,
             "max_features": vo_ref.max_features,
@@ -346,13 +356,9 @@ def main():
             "confidence_threshold": CONF_THRESHOLD,
         },
         "depth_proc": {
-            "filter": "median_ksize5_uint16",
-            "min_depth": float(depth_proc.min_depth),
-            "max_depth": float(depth_proc.max_depth),
-        },
-        "rs_filters": {
-            "spatial": {"magnitude": 2, "smooth_alpha": 0.5, "smooth_delta": 20},
-            "temporal": {"smooth_alpha": 0.8, "smooth_delta": 20},
+            "filter": "orbbec_recommended",
+            "min_depth": float(depth_proc.min_depth_m),
+            "max_depth": float(depth_proc.max_depth_m),
         },
         "rotation_pairs": ROTATION_PAIRS,
         "translation_pairs": TRANSLATION_PAIRS,

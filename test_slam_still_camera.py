@@ -4,7 +4,7 @@ import time
 import cv2
 import numpy as np
 
-from camera_thread import RealSenseThread
+from camera_thread import GeminiThread
 from depth_processor import DepthProcessor
 from visual_odometry import VisualOdometry
 
@@ -31,7 +31,7 @@ def pose_error_to_start(T_start, T_now):
 
 
 def main():
-    cam = RealSenseThread(width=CAM_WIDTH, height=CAM_HEIGHT, fps=CAM_FPS)
+    cam = GeminiThread()
     rows = []
 
     try:
@@ -39,16 +39,17 @@ def main():
         cam.start()
         time.sleep(WARMUP_SECONDS)
 
-        intr = cam.color_intrinsics
-        K = np.array([[intr.fx, 0.0, intr.ppx], [0.0, intr.fy, intr.ppy], [0.0, 0.0, 1.0]], dtype=np.float64)
+        calib = cam.get_calibration()
+        ci = calib.color_intrinsic
+        K = np.array([[ci.fx, 0.0, ci.cx], [0.0, ci.fy, ci.cy], [0.0, 0.0, 1.0]], dtype=np.float64)
 
-        depth_proc = DepthProcessor(depth_scale=cam.depth_scale)
+        depth_proc = DepthProcessor()
         vo = VisualOdometry(K)
 
         print("Running still-camera diagnostic...")
         print("Expected result: near-zero per-frame motion and near-constant global pose.\n")
 
-        last_cam_t = 0.0
+        last_cam_t = 0
         frame_count = 0
         accepted_vo = 0
         vo_fail = 0
@@ -60,28 +61,30 @@ def main():
 
         start_run = time.monotonic()
         while time.monotonic() - start_run < RUN_SECONDS:
-            sample = cam.get_latest()
+            sample = cam.pop_next_rgbd()
             if sample is None:
                 time.sleep(0.002)
                 continue
 
-            t_cam, color, depth_raw = sample
-            if t_cam <= last_cam_t:
+            if sample.t_us <= last_cam_t:
                 time.sleep(0.001)
                 continue
 
-            last_cam_t = t_cam
+            last_cam_t = sample.t_us
+            t_cam = float(sample.t_us * 1e-6)
             frame_count += 1
 
-            depth_m = depth_proc.process(depth_raw)
+            depth_m, _, _ = depth_proc.process(sample.depth_u16, sample.depth_scale)
             valid_frac = float((depth_m > 0).mean())
             if valid_frac < MIN_VALID_DEPTH_FRAC:
                 depth_skip += 1
                 continue
 
-            init_rt = None
-            gray = cv2.cvtColor(color, cv2.COLOR_BGR2GRAY)
-            success, Rt, conf = vo.compute(gray, depth_m, init_rt)
+            gray = cv2.cvtColor(sample.color_bgr, cv2.COLOR_BGR2GRAY)
+            vo_result = vo.compute(gray, depth_m)
+            success = vo_result.success
+            Rt = vo_result.T_WC
+            conf = vo_result.confidence
 
             rt_t = float(np.linalg.norm(Rt[:3, 3])) if success else np.nan
             rt_r = rotation_angle_deg(Rt[:3, :3]) if success else np.nan

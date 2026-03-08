@@ -1,0 +1,171 @@
+[03/08 11:13:00.012744][info][3582][LinuxUsbPal.cpp:335] Create PollingDeviceWatcher!
+[03/08 11:13:00.013278][info][3582][DeviceManager.cpp:25] Current found device(s): (1)
+[03/08 11:13:00.013348][info][3582][DeviceManager.cpp:34] 	- Name: Gemini2 L, PID: 0x0673, SN/ID: CPA9B52009R, Connection: USB3.0
+[03/08 11:13:00.013379][info][3582][DeviceManager.cpp:339] Enable net device enumeration: true
+[03/08 11:13:02.024083][info][3582][DeviceManager.cpp:25] Current device(s) list: (1)
+[03/08 11:13:02.024271][info][3582][DeviceManager.cpp:34] 	- Name: Gemini2 L, PID: 0x0673, SN/ID: CPA9B52009R, Connection: USB3.0
+[03/08 11:13:02.031401][warning][3582][PropertyServer.cpp:87] [CPA9B52009R] Not added to property map, property not found in OBPropertyBaseInfoMap, id=108
+[03/08 11:13:02.031510][warning][3582][PropertyServer.cpp:87] [CPA9B52009R] Not added to property map, property not found in OBPropertyBaseInfoMap, id=4035
+[03/08 11:13:02.031596][warning][3582][PropertyServer.cpp:87] [CPA9B52009R] Not added to property map, property not found in OBPropertyBaseInfoMap, id=5003
+[03/08 11:13:02.051698][info][3582][DeviceManager.cpp:194] Device created successfully! Name: Gemini 2 L, PID: 0x0673, SN/ID: CPA9B52009R FW: 1.5.02
+[03/08 11:13:02.051817][info][3582][Pipeline.cpp:42] [CPA9B52009R] Pipeline created with device: {name: Gemini 2 L, sn: CPA9B52009R}, @0xDE18220
+[03/08 11:13:02.127893][info][3582][Pipeline.cpp:216] [CPA9B52009R] Check and set config done!
+[03/08 11:13:02.128309][info][3582][Pipeline.cpp:254] [CPA9B52009R] Try to start streams!
+[03/08 11:13:02.128439][info][3582][VideoSensor.cpp:58] [CPA9B52009R] Try to start stream: {type: Color, format: MJPG, width: 1280, height: 720, fps: 30}
+[03/08 11:13:02.128486][info][3582][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STARTING@Color
+[03/08 11:13:02.128518][info][3582][VideoSensor.cpp:127] [CPA9B52009R] Start backend stream: {type: Color, format: MJPG, width: 1280, height: 720, fps: 30}
+[03/08 11:13:02.136189][info][3582][VideoSensor.cpp:58] [CPA9B52009R] Try to start stream: {type: Depth, format: RLE, width: 1280, height: 800, fps: 30}
+[03/08 11:13:02.136287][info][3582][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STARTING@Depth
+[03/08 11:13:02.136327][info][3582][VideoSensor.cpp:127] [CPA9B52009R] Start backend stream: {type: Depth, format: MJPG, width: 1280, height: 800, fps: 30}
+[03/08 11:13:02.171476][info][3582][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STARTING@Accel
+[03/08 11:13:02.173387][info][3582][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STARTING@Gyro
+[03/08 11:13:02.177299][info][3582][Pipeline.cpp:270] [CPA9B52009R] Start streams done!
+[03/08 11:13:02.177353][info][3582][Pipeline.cpp:238] [CPA9B52009R] Pipeline start done!
+[03/08 11:13:02.220877][info][3641][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STREAMING@Accel
+[03/08 11:13:02.221107][info][3641][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STREAMING@Gyro
+[03/08 11:13:02.237406][info][3638][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STREAMING@Depth
+[03/08 11:13:02.380123][info][3637][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STREAMING@Color
+[03/08 11:13:02.381434][warning][3647][Pipeline.cpp:295] [CPA9B52009R] Output frameset queue is full, drop oldest frameset!
+[03/08 11:13:05.381999][warning][3648][Pipeline.cpp:295] [CPA9B52009R] Output frameset queue is full, drop oldest frameset! [**24 logs in 3000ms, last: 11:13:02.565851**]
+[03/08 11:13:07.230178][info][3641][SensorBase.cpp:432] [CPA9B52009R] Accel Streaming... frameRate=201.038132fps
+[03/08 11:13:07.230366][info][3641][SensorBase.cpp:432] [CPA9B52009R] Gyro Streaming... frameRate=201.038132fps
+[03/08 11:13:07.268862][info][3638][VideoSensor.cpp:153] [CPA9B52009R] Depth backend frame callback, frameRate=30.013912fps
+[03/08 11:13:07.274761][info][3644][SensorBase.cpp:370] [CPA9B52009R] Depth Streaming... frameRate=30.193962fps
+[03/08 11:13:07.390108][info][3637][VideoSensor.cpp:153] [CPA9B52009R] Color backend frame callback, frameRate=30.139719fps
+[03/08 11:13:07.390352][info][3647][SensorBase.cpp:370] [CPA9B52009R] Color Streaming... frameRate=30.151758fps
+[03/08 11:13:12.239810][info][3641][SensorBase.cpp:432] [CPA9B52009R] Accel Streaming... frameRate=200.838501fps
+[03/08 11:13:12.239982][info][3641][SensorBase.cpp:432] [CPA9B52009R] Gyro Streaming... frameRate=200.838501fps
+[03/08 11:13:12.279041][info][3638][VideoSensor.cpp:153] [CPA9B52009R] Depth backend frame callback, frameRate=29.940119fps
+[03/08 11:13:12.285116][info][3644][SensorBase.cpp:370] [CPA9B52009R] Depth Streaming... frameRate=29.934143fps
+[03/08 11:13:12.400419][info][3637][VideoSensor.cpp:153] [CPA9B52009R] Color backend frame callback, frameRate=29.940119fps
+[03/08 11:13:12.401011][info][3647][SensorBase.cpp:370] [CPA9B52009R] Color Streaming... frameRate=29.934143fps
+[03/08 11:13:17.249694][info][3641][SensorBase.cpp:432] [CPA9B52009R] Accel Streaming... frameRate=200.798401fps
+[03/08 11:13:17.249772][info][3641][SensorBase.cpp:432] [CPA9B52009R] Gyro Streaming... frameRate=200.798401fps
+[03/08 11:13:17.289624][info][3638][VideoSensor.cpp:153] [CPA9B52009R] Depth backend frame callback, frameRate=29.934143fps
+[03/08 11:13:17.296420][info][3644][SensorBase.cpp:370] [CPA9B52009R] Depth Streaming... frameRate=29.934143fps
+[03/08 11:13:17.410208][info][3637][VideoSensor.cpp:153] [CPA9B52009R] Color backend frame callback, frameRate=29.940119fps
+[03/08 11:13:17.411187][info][3647][SensorBase.cpp:370] [CPA9B52009R] Color Streaming... frameRate=29.940119fps
+[03/08 11:13:22.259373][info][3641][SensorBase.cpp:432] [CPA9B52009R] Accel Streaming... frameRate=200.798401fps
+[03/08 11:13:22.259557][info][3641][SensorBase.cpp:432] [CPA9B52009R] Gyro Streaming... frameRate=200.798401fps
+[03/08 11:13:22.299146][info][3638][VideoSensor.cpp:153] [CPA9B52009R] Depth backend frame callback, frameRate=29.940119fps
+[03/08 11:13:22.305194][info][3644][SensorBase.cpp:370] [CPA9B52009R] Depth Streaming... frameRate=29.946098fps
+[03/08 11:13:22.420508][info][3637][VideoSensor.cpp:153] [CPA9B52009R] Color backend frame callback, frameRate=29.940119fps
+[03/08 11:13:22.420835][info][3647][SensorBase.cpp:370] [CPA9B52009R] Color Streaming... frameRate=29.946098fps
+[03/08 11:13:24.755566][info][3582][Pipeline.cpp:336] [CPA9B52009R] Try to stop pipeline!
+[03/08 11:13:24.755633][info][3582][Pipeline.cpp:312] [CPA9B52009R] Try to stop streams!
+[03/08 11:13:24.755661][info][3582][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STOPPING@Gyro
+[03/08 11:13:24.756420][info][3582][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STOPPED@Gyro
+[03/08 11:13:24.756434][info][3582][Pipeline.cpp:326] [CPA9B52009R] Sensor stream stopped, sensorType=Gyro
+[03/08 11:13:24.756446][info][3582][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STOPPING@Accel
+[03/08 11:13:24.760146][info][3582][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STOPPED@Accel
+[03/08 11:13:24.760160][info][3582][Pipeline.cpp:326] [CPA9B52009R] Sensor stream stopped, sensorType=Accel
+[03/08 11:13:24.760171][info][3582][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STOPPING@Depth
+[03/08 11:13:24.799485][info][3582][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STOPPED@Depth
+[03/08 11:13:24.799899][info][3582][Pipeline.cpp:326] [CPA9B52009R] Sensor stream stopped, sensorType=Depth
+[03/08 11:13:24.799968][info][3582][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STOPPING@Color
+[03/08 11:13:24.811099][info][3582][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STOPPED@Color
+[03/08 11:13:24.811338][info][3582][Pipeline.cpp:326] [CPA9B52009R] Sensor stream stopped, sensorType=Color
+[03/08 11:13:24.811371][info][3582][Pipeline.cpp:332] [CPA9B52009R] Stop streams done!
+[03/08 11:13:24.811694][info][3582][Pipeline.cpp:356] [CPA9B52009R] Stop pipeline done!
+[03/08 11:13:24.811813][info][3582][Pipeline.cpp:53] [CPA9B52009R] Pipeline destroyed! @0xDE18220
+[03/08 11:13:24.812078][info][3582][SensorBase.cpp:47] [CPA9B52009R] SensorBase is destroyed
+[03/08 11:13:24.812120][info][3582][SensorBase.cpp:47] [CPA9B52009R] SensorBase is destroyed
+[03/08 11:13:24.812315][info][3582][SensorBase.cpp:47] [CPA9B52009R] SensorBase is destroyed
+[03/08 11:13:24.813644][info][3582][ObLibuvcDevicePort.cpp:87] uvc_close done.
+[03/08 11:13:24.813683][info][3582][ObLibuvcDevicePort.cpp:88] ~ObLibuvcDevicePort done
+[03/08 11:13:24.813927][info][3582][SensorBase.cpp:47] [CPA9B52009R] SensorBase is destroyed
+[03/08 11:13:24.815374][info][3582][ObLibuvcDevicePort.cpp:87] uvc_close done.
+[03/08 11:13:24.815418][info][3582][ObLibuvcDevicePort.cpp:88] ~ObLibuvcDevicePort done
+[03/08 11:15:32.532390][info][4141][LinuxUsbPal.cpp:335] Create PollingDeviceWatcher!
+[03/08 11:15:32.532597][info][4141][DeviceManager.cpp:25] Current found device(s): (1)
+[03/08 11:15:32.532630][info][4141][DeviceManager.cpp:34] 	- Name: Gemini2 L, PID: 0x0673, SN/ID: CPA9B52009R, Connection: USB3.0
+[03/08 11:15:32.532657][info][4141][DeviceManager.cpp:339] Enable net device enumeration: true
+[03/08 11:15:34.541368][info][4141][DeviceManager.cpp:25] Current device(s) list: (1)
+[03/08 11:15:34.541521][info][4141][DeviceManager.cpp:34] 	- Name: Gemini2 L, PID: 0x0673, SN/ID: CPA9B52009R, Connection: USB3.0
+[03/08 11:15:34.541883][warning][4141][PropertyServer.cpp:87] [CPA9B52009R] Not added to property map, property not found in OBPropertyBaseInfoMap, id=108
+[03/08 11:15:34.541941][warning][4141][PropertyServer.cpp:87] [CPA9B52009R] Not added to property map, property not found in OBPropertyBaseInfoMap, id=4035
+[03/08 11:15:34.542012][warning][4141][PropertyServer.cpp:87] [CPA9B52009R] Not added to property map, property not found in OBPropertyBaseInfoMap, id=5003
+[03/08 11:15:34.551921][info][4141][DeviceManager.cpp:194] Device created successfully! Name: Gemini 2 L, PID: 0x0673, SN/ID: CPA9B52009R FW: 1.5.02
+[03/08 11:15:34.552006][info][4141][Pipeline.cpp:42] [CPA9B52009R] Pipeline created with device: {name: Gemini 2 L, sn: CPA9B52009R}, @0x1DD558A0
+[03/08 11:15:34.609624][info][4141][Pipeline.cpp:216] [CPA9B52009R] Check and set config done!
+[03/08 11:15:34.609850][info][4141][Pipeline.cpp:254] [CPA9B52009R] Try to start streams!
+[03/08 11:15:34.609866][info][4141][VideoSensor.cpp:58] [CPA9B52009R] Try to start stream: {type: Color, format: MJPG, width: 1280, height: 720, fps: 30}
+[03/08 11:15:34.609878][info][4141][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STARTING@Color
+[03/08 11:15:34.609887][info][4141][VideoSensor.cpp:127] [CPA9B52009R] Start backend stream: {type: Color, format: MJPG, width: 1280, height: 720, fps: 30}
+[03/08 11:15:34.616171][info][4141][VideoSensor.cpp:58] [CPA9B52009R] Try to start stream: {type: Depth, format: RLE, width: 1280, height: 800, fps: 30}
+[03/08 11:15:34.616233][info][4141][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STARTING@Depth
+[03/08 11:15:34.616246][info][4141][VideoSensor.cpp:127] [CPA9B52009R] Start backend stream: {type: Depth, format: MJPG, width: 1280, height: 800, fps: 30}
+[03/08 11:15:34.649987][info][4189][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STREAMING@Depth
+[03/08 11:15:34.650148][info][4141][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STARTING@Accel
+[03/08 11:15:34.651361][info][4141][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STARTING@Gyro
+[03/08 11:15:34.655294][info][4141][Pipeline.cpp:270] [CPA9B52009R] Start streams done!
+[03/08 11:15:34.655353][info][4141][Pipeline.cpp:238] [CPA9B52009R] Pipeline start done!
+[03/08 11:15:34.657417][warning][4192][ObException.hpp:48] Frame unpack failed
+[03/08 11:15:34.698587][info][4193][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STREAMING@Accel
+[03/08 11:15:34.698665][info][4193][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STREAMING@Gyro
+[03/08 11:15:34.718437][warning][4189][ObException.cpp:8] Timestamp anomaly detected, timestamp: 266843053, cacheTimestamp: 1431634693 ,currentDiff: 1164791640, maxValidTimestampDiff: 5000000
+[03/08 11:15:34.723185][warning][4189][SensorBase.cpp:418] [CPA9B52009R] Execute failure! A libobsensor_exception has occurred!
+ - where: SensorBase.cpp(418):outputFrame
+ - msg: Timestamp anomaly detected, timestamp: 266843053, cacheTimestamp: 1431634693 ,currentDiff: 1164791640, maxValidTimestampDiff: 5000000
+ - type: N11libobsensor23invalid_value_exceptionE
+[03/08 11:15:34.723301][error][4189][SensorBase.cpp:418] [CPA9B52009R] Timestamp anomaly detected, frame: 266843053, sensor: Depth
+[03/08 11:15:34.747608][warning][4188][VideoSensor.cpp:184] [CPA9B52009R] This frame will be dropped because jpg format verification failure! @Color
+[03/08 11:15:34.828209][info][4188][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STREAMING@Color
+[03/08 11:15:35.262739][warning][4201][Pipeline.cpp:295] [CPA9B52009R] Output frameset queue is full, drop oldest frameset!
+[03/08 11:15:37.752346][warning][4199][VideoSensor.cpp:184] [CPA9B52009R] This frame will be dropped because jpg format verification failure! @Color [**4 logs in 3004ms, last: 11:15:34.795040**]
+[03/08 11:15:38.355247][warning][4204][Pipeline.cpp:295] [CPA9B52009R] Output frameset queue is full, drop oldest frameset! [**12 logs in 3092ms, last: 11:15:35.417694**]
+[03/08 11:15:39.650425][info][4189][VideoSensor.cpp:153] [CPA9B52009R] Depth backend frame callback, frameRate=29.794041fps
+[03/08 11:15:39.690872][info][4192][SensorBase.cpp:370] [CPA9B52009R] Depth Streaming... frameRate=29.681274fps
+[03/08 11:15:39.708127][info][4193][SensorBase.cpp:432] [CPA9B52009R] Accel Streaming... frameRate=200.998001fps
+[03/08 11:15:39.708235][info][4193][SensorBase.cpp:432] [CPA9B52009R] Gyro Streaming... frameRate=200.998001fps
+[03/08 11:15:39.771024][info][4188][VideoSensor.cpp:153] [CPA9B52009R] Color backend frame callback, frameRate=30.658970fps
+[03/08 11:15:39.837886][info][4201][SensorBase.cpp:370] [CPA9B52009R] Color Streaming... frameRate=30.175858fps
+[03/08 11:15:44.660899][info][4189][VideoSensor.cpp:153] [CPA9B52009R] Depth backend frame callback, frameRate=29.940119fps
+[03/08 11:15:44.701986][info][4192][SensorBase.cpp:370] [CPA9B52009R] Depth Streaming... frameRate=29.934143fps
+[03/08 11:15:44.718110][info][4193][SensorBase.cpp:432] [CPA9B52009R] Accel Streaming... frameRate=200.798401fps
+[03/08 11:15:44.718281][info][4193][SensorBase.cpp:432] [CPA9B52009R] Gyro Streaming... frameRate=200.798401fps
+[03/08 11:15:44.780997][info][4188][VideoSensor.cpp:153] [CPA9B52009R] Color backend frame callback, frameRate=29.940119fps
+[03/08 11:15:44.847992][info][4201][SensorBase.cpp:370] [CPA9B52009R] Color Streaming... frameRate=29.940119fps
+[03/08 11:15:49.670476][info][4189][VideoSensor.cpp:153] [CPA9B52009R] Depth backend frame callback, frameRate=29.940119fps
+[03/08 11:15:49.710840][info][4192][SensorBase.cpp:370] [CPA9B52009R] Depth Streaming... frameRate=29.946098fps
+[03/08 11:15:49.727850][info][4193][SensorBase.cpp:432] [CPA9B52009R] Accel Streaming... frameRate=200.838501fps
+[03/08 11:15:49.728003][info][4193][SensorBase.cpp:432] [CPA9B52009R] Gyro Streaming... frameRate=200.838501fps
+[03/08 11:15:49.791384][info][4188][VideoSensor.cpp:153] [CPA9B52009R] Color backend frame callback, frameRate=29.934143fps
+[03/08 11:15:49.859075][info][4201][SensorBase.cpp:370] [CPA9B52009R] Color Streaming... frameRate=29.928171fps
+[03/08 11:15:54.680943][info][4189][VideoSensor.cpp:153] [CPA9B52009R] Depth backend frame callback, frameRate=29.940119fps
+[03/08 11:15:54.719809][info][4192][SensorBase.cpp:370] [CPA9B52009R] Depth Streaming... frameRate=29.946098fps
+[03/08 11:15:54.737785][info][4193][SensorBase.cpp:432] [CPA9B52009R] Accel Streaming... frameRate=200.798401fps
+[03/08 11:15:54.737851][info][4193][SensorBase.cpp:432] [CPA9B52009R] Gyro Streaming... frameRate=200.798401fps
+[03/08 11:15:54.801705][info][4188][VideoSensor.cpp:153] [CPA9B52009R] Color backend frame callback, frameRate=29.940119fps
+[03/08 11:15:54.868385][info][4201][SensorBase.cpp:370] [CPA9B52009R] Color Streaming... frameRate=29.946098fps
+[03/08 11:15:59.690692][info][4189][VideoSensor.cpp:153] [CPA9B52009R] Depth backend frame callback, frameRate=29.940119fps
+[03/08 11:15:59.729840][info][4192][SensorBase.cpp:370] [CPA9B52009R] Depth Streaming... frameRate=29.940119fps
+[03/08 11:15:59.747635][info][4193][SensorBase.cpp:432] [CPA9B52009R] Accel Streaming... frameRate=200.798401fps
+[03/08 11:15:59.747722][info][4193][SensorBase.cpp:432] [CPA9B52009R] Gyro Streaming... frameRate=200.798401fps
+[03/08 11:15:59.812010][info][4188][VideoSensor.cpp:153] [CPA9B52009R] Color backend frame callback, frameRate=29.940119fps
+[03/08 11:15:59.878660][info][4201][SensorBase.cpp:370] [CPA9B52009R] Color Streaming... frameRate=29.940119fps
+[03/08 11:16:00.297681][info][4141][Pipeline.cpp:336] [CPA9B52009R] Try to stop pipeline!
+[03/08 11:16:00.297743][info][4141][Pipeline.cpp:312] [CPA9B52009R] Try to stop streams!
+[03/08 11:16:00.297771][info][4141][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STOPPING@Gyro
+[03/08 11:16:00.298386][info][4141][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STOPPED@Gyro
+[03/08 11:16:00.298403][info][4141][Pipeline.cpp:326] [CPA9B52009R] Sensor stream stopped, sensorType=Gyro
+[03/08 11:16:00.298414][info][4141][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STOPPING@Accel
+[03/08 11:16:00.305760][info][4141][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STOPPED@Accel
+[03/08 11:16:00.305793][info][4141][Pipeline.cpp:326] [CPA9B52009R] Sensor stream stopped, sensorType=Accel
+[03/08 11:16:00.305805][info][4141][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STOPPING@Depth
+[03/08 11:16:00.344101][info][4141][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STOPPED@Depth
+[03/08 11:16:00.344298][info][4141][Pipeline.cpp:326] [CPA9B52009R] Sensor stream stopped, sensorType=Depth
+[03/08 11:16:00.344319][info][4141][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STOPPING@Color
+[03/08 11:16:00.353043][info][4141][SensorBase.cpp:213] [CPA9B52009R] Stream state changed to STOPPED@Color
+[03/08 11:16:00.353293][info][4141][Pipeline.cpp:326] [CPA9B52009R] Sensor stream stopped, sensorType=Color
+[03/08 11:16:00.353330][info][4141][Pipeline.cpp:332] [CPA9B52009R] Stop streams done!
+[03/08 11:16:00.353678][info][4141][Pipeline.cpp:356] [CPA9B52009R] Stop pipeline done!
+[03/08 11:16:00.353818][info][4141][Pipeline.cpp:53] [CPA9B52009R] Pipeline destroyed! @0x1DD558A0
+[03/08 11:16:00.354040][info][4141][SensorBase.cpp:47] [CPA9B52009R] SensorBase is destroyed
+[03/08 11:16:00.354082][info][4141][SensorBase.cpp:47] [CPA9B52009R] SensorBase is destroyed
+[03/08 11:16:00.354275][info][4141][SensorBase.cpp:47] [CPA9B52009R] SensorBase is destroyed
+[03/08 11:16:00.355772][info][4141][ObLibuvcDevicePort.cpp:87] uvc_close done.
+[03/08 11:16:00.355811][info][4141][ObLibuvcDevicePort.cpp:88] ~ObLibuvcDevicePort done
+[03/08 11:16:00.356089][info][4141][SensorBase.cpp:47] [CPA9B52009R] SensorBase is destroyed
+[03/08 11:16:00.363535][info][4141][ObLibuvcDevicePort.cpp:87] uvc_close done.
+[03/08 11:16:00.363586][info][4141][ObLibuvcDevicePort.cpp:88] ~ObLibuvcDevicePort done

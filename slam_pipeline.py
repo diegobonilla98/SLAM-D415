@@ -6,7 +6,11 @@ from collections import deque
 import numpy as np
 import cv2
 
-cv2.setNumThreads(4)
+CPU_THREADS = 8
+cv2.setUseOptimized(True)
+cv2.setNumThreads(CPU_THREADS)
+if cv2.ocl.haveOpenCL():
+    cv2.ocl.setUseOpenCL(True)
 
 from depth_processor import DepthProcessor
 from visual_odometry import VisualOdometry
@@ -59,6 +63,11 @@ def _euler_xyz_from_matrix(R):
     return np.array([x * _RAD2DEG, y * _RAD2DEG, z * _RAD2DEG])
 
 
+TRACKING_INITIALIZING = "initializing"
+TRACKING_IMU_ONLY = "imu_only"
+TRACKING_VISUAL_INERTIAL = "visual_inertial"
+
+
 @dataclass
 class SLAMResult:
     timestamp: float = 0.0
@@ -72,32 +81,96 @@ class SLAMResult:
     frame_colors: np.ndarray = None
     fps: float = 0.0
     frame_count: int = 0
+    n_inliers: int = 0
+    reproj_rmse: float = 0.0
+    imu_samples_used: int = 0
+    gyro_bias: np.ndarray = field(default_factory=lambda: np.zeros(3))
+    accel_bias: np.ndarray = field(default_factory=lambda: np.zeros(3))
+    velocity: np.ndarray = field(default_factory=lambda: np.zeros(3))
+    tracking_state: str = TRACKING_INITIALIZING
+    pose_cov_diag: np.ndarray = field(default_factory=lambda: np.zeros(6))
 
 
 class SLAMPipeline:
-    def __init__(self, cam, voxel_size=0.01, subsample_step=4):
+    def __init__(
+        self,
+        cam,
+        T_IC=None,
+        voxel_size=0.01,
+        subsample_step=4,
+        min_depth_m=0.25,
+        max_depth_m=6.0,
+        init_window_s=1.0,
+        sigma_gyro=1e-3,
+        sigma_accel=1e-2,
+        sigma_bg=1e-5,
+        sigma_ba=1e-4,
+    ):
         self._cam = cam
 
-        intr = cam.color_intrinsics
-        fx, fy = intr.fx, intr.fy
-        cx, cy = intr.ppx, intr.ppy
+        calib = cam.get_calibration(timeout=10.0)
+        ci = calib.color_intrinsic
+        cd = calib.color_distortion
+
+        self._color_w = calib.color_width
+        self._color_h = calib.color_height
+
+        fx = ci.fx
+        fy = ci.fy
+        cx = ci.cx
+        cy = ci.cy
         self._K = np.array([[fx, 0, cx], [0, fy, cy], [0, 0, 1]], dtype=np.float64)
         self._fx = np.float32(fx)
         self._fy = np.float32(fy)
         self._cx = np.float32(cx)
         self._cy = np.float32(cy)
 
-        self._depth_proc = DepthProcessor(depth_scale=cam.depth_scale)
-        self._vo = VisualOdometry(self._K)
-        self._estimator = StateEstimator()
+        dist = np.zeros(5, dtype=np.float64)
+        if cd is not None:
+            dist[0] = cd.k1 if hasattr(cd, 'k1') else 0.0
+            dist[1] = cd.k2 if hasattr(cd, 'k2') else 0.0
+            dist[2] = cd.p1 if hasattr(cd, 'p1') else 0.0
+            dist[3] = cd.p2 if hasattr(cd, 'p2') else 0.0
+            dist[4] = cd.k3 if hasattr(cd, 'k3') else 0.0
+
+        self._depth_proc = DepthProcessor(min_depth_m=min_depth_m, max_depth_m=max_depth_m)
+
+        vo_size = (self._color_w, self._color_h)
+        self._vo = VisualOdometry(
+            camera_matrix=self._K,
+            dist_coeffs=dist,
+            vo_image_size=vo_size,
+            min_depth=min_depth_m,
+            max_depth=max_depth_m,
+        )
+        self._vo_K = self._vo.K.copy()
+        self._vo_fx = np.float32(self._vo.fx)
+        self._vo_fy = np.float32(self._vo.fy)
+        self._vo_cx = np.float32(self._vo.cx)
+        self._vo_cy = np.float32(self._vo.cy)
+
+        if T_IC is None:
+            T_IC = np.eye(4, dtype=np.float64)
+        self._estimator = StateEstimator(
+            T_IC=T_IC,
+            sigma_gyro=sigma_gyro,
+            sigma_accel=sigma_accel,
+            sigma_bg=sigma_bg,
+            sigma_ba=sigma_ba,
+            init_window_s=init_window_s,
+        )
+
         self._mapper = DenseMapper(
             voxel_size=voxel_size,
-            width=cam.width, height=cam.height,
+            depth_min=min_depth_m,
+            depth_max=max_depth_m,
+            width=self._color_w,
+            height=self._color_h,
             fx=fx, fy=fy, cx=cx, cy=cy,
         )
 
         step = max(1, int(subsample_step))
-        ys, xs = np.mgrid[0:cam.height:step, 0:cam.width:step]
+        ys, xs = np.mgrid[0:self._color_h:step, 0:self._color_w:step]
         self._sub_xs = xs.ravel().astype(np.float32)
         self._sub_ys = ys.ravel().astype(np.float32)
         self._sub_step = step
@@ -119,78 +192,146 @@ class SLAMPipeline:
         self._thread = None
 
     def _run(self):
-        last_cam_t = 0.0
+        t_prev_us = 0
         frame_count = 0
         frame_times = deque(maxlen=60)
-        get_latest = self._cam.get_latest
+        estimator = self._estimator
         depth_process = self._depth_proc.process
         vo_compute = self._vo.compute
-        estimator = self._estimator
         mapper = self._mapper
+        frames_since_visual = 0
 
         while not self._stop:
-            cam_sample = get_latest()
-            if cam_sample is None:
-                time.sleep(0.005)
+            rgbd = self._cam.pop_next_rgbd()
+            if rgbd is None:
+                time.sleep(0.002)
                 continue
 
-            t_cam, color, depth_raw = cam_sample
-            if t_cam <= last_cam_t:
-                time.sleep(0.001)
+            t_k_us = rgbd.t_us
+
+            if t_prev_us == 0:
+                imu_chunk = self._cam.get_all_imu_up_to(t_k_us)
+            else:
+                imu_chunk = self._cam.get_imu_between(t_prev_us, t_k_us)
+
+            n_imu = len(imu_chunk)
+
+            if not estimator.is_initialized():
+                if n_imu >= 20:
+                    ok = estimator.initialize_from_imu_window(imu_chunk)
+                    if ok:
+                        t_prev_us = t_k_us
+                        continue
+                t_prev_us = t_k_us
+
+                empty_result = SLAMResult(
+                    timestamp=t_k_us * 1e-6,
+                    tracking_state=TRACKING_INITIALIZING,
+                    imu_samples_used=n_imu,
+                )
+                with self._result_lock:
+                    self._result = empty_result
                 continue
 
-            depth_m = depth_process(depth_raw)
+            estimator.propagate(imu_chunk)
 
-            if np.count_nonzero(depth_m) < depth_m.size * 0.1:
-                last_cam_t = t_cam
+            T_WC_pred = estimator.get_camera_pose()
+
+            depth_m, valid_mask, w_z = depth_process(rgbd.depth_u16, rgbd.depth_scale)
+
+            if np.count_nonzero(depth_m) < depth_m.size * 0.05:
+                frames_since_visual += 1
+                t_prev_us = t_k_us
+                T_WC = estimator.get_camera_pose()
+                frame_pts, frame_cols = self._backproject_frame(rgbd.color_bgr, depth_m, T_WC)
+                self._publish_result(
+                    t_k_us, T_WC, 0.0, frame_pts, frame_cols,
+                    frame_count, frame_times, n_imu, 0, 0.0,
+                    TRACKING_IMU_ONLY, frames_since_visual,
+                )
+                frame_count += 1
                 continue
 
-            gray = cv2.cvtColor(color, cv2.COLOR_BGR2GRAY)
+            color_bgr = rgbd.color_bgr
+            gray = cv2.cvtColor(color_bgr, cv2.COLOR_BGR2GRAY)
+            gray = self._vo.undistort(gray)
 
-            success, T_WC, confidence = vo_compute(gray, depth_m)
+            vo_result = vo_compute(gray, depth_m, T_WC_pred=T_WC_pred)
 
-            if success and confidence > 0.3:
-                estimator.update(T_WC)
+            tracking_state = TRACKING_IMU_ONLY
+            if vo_result.success and vo_result.confidence > 0.1:
+                estimator.update_visual(vo_result)
+                tracking_state = TRACKING_VISUAL_INERTIAL
+                frames_since_visual = 0
+            else:
+                frames_since_visual += 1
 
-            T_WC = estimator.get_pose()
+            T_WC = estimator.get_camera_pose()
+            confidence = vo_result.confidence if vo_result.success else 0.0
 
-            if success and confidence > 0.5:
-                if mapper.should_integrate(T_WC, t_cam):
-                    mapper.integrate(color, depth_m, T_WC, t_cam)
+            if vo_result.success and confidence > 0.3 and frames_since_visual == 0:
+                t_s = t_k_us * 1e-6
+                if mapper.should_integrate(T_WC, t_s):
+                    mapper.integrate(color_bgr, depth_m, T_WC, t_s)
 
-            frame_pts, frame_cols = self._backproject_frame(color, depth_m, T_WC)
+            frame_pts, frame_cols = self._backproject_frame(color_bgr, depth_m, T_WC)
 
-            frame_count += 1
-            last_cam_t = t_cam
-            now = time.monotonic()
-            frame_times.append(now)
-            fps = 0.0
-            if len(frame_times) >= 2:
-                elapsed = frame_times[-1] - frame_times[0]
-                if elapsed > 0:
-                    fps = (len(frame_times) - 1) / elapsed
-
-            R_mat = T_WC[:3, :3]
-            pos = T_WC[:3, 3]
-            q = _quat_from_matrix(R_mat)
-            euler = _euler_xyz_from_matrix(R_mat)
-
-            result = SLAMResult(
-                timestamp=t_cam,
-                T_WC=T_WC,
-                position=pos,
-                rotation_matrix=R_mat,
-                quaternion=q,
-                euler_deg=euler,
-                confidence=confidence if success else 0.0,
-                frame_points=frame_pts,
-                frame_colors=frame_cols,
-                fps=fps,
-                frame_count=frame_count,
+            self._publish_result(
+                t_k_us, T_WC, confidence, frame_pts, frame_cols,
+                frame_count, frame_times, n_imu,
+                vo_result.n_inliers, vo_result.reproj_rmse,
+                tracking_state, frames_since_visual,
             )
 
-            with self._result_lock:
-                self._result = result
+            frame_count += 1
+            t_prev_us = t_k_us
+
+    def _publish_result(
+        self, t_k_us, T_WC, confidence, frame_pts, frame_cols,
+        frame_count, frame_times, n_imu, n_inliers, reproj_rmse,
+        tracking_state, frames_since_visual,
+    ):
+        now = time.monotonic()
+        frame_times.append(now)
+        fps = 0.0
+        if len(frame_times) >= 2:
+            elapsed = frame_times[-1] - frame_times[0]
+            if elapsed > 0:
+                fps = (len(frame_times) - 1) / elapsed
+
+        R_mat = T_WC[:3, :3]
+        pos = T_WC[:3, 3]
+        q = _quat_from_matrix(R_mat)
+        euler = _euler_xyz_from_matrix(R_mat)
+
+        b_g, b_a = self._estimator.get_biases()
+        vel = self._estimator.get_velocity()
+        cov = self._estimator.get_pose_covariance()
+
+        result = SLAMResult(
+            timestamp=t_k_us * 1e-6,
+            T_WC=T_WC,
+            position=pos,
+            rotation_matrix=R_mat,
+            quaternion=q,
+            euler_deg=euler,
+            confidence=confidence,
+            frame_points=frame_pts,
+            frame_colors=frame_cols,
+            fps=fps,
+            frame_count=frame_count,
+            n_inliers=n_inliers,
+            reproj_rmse=reproj_rmse,
+            imu_samples_used=n_imu,
+            gyro_bias=b_g,
+            accel_bias=b_a,
+            velocity=vel,
+            tracking_state=tracking_state,
+            pose_cov_diag=cov,
+        )
+
+        with self._result_lock:
+            self._result = result
 
     def _backproject_frame(self, color_bgr, depth_m, T_WC):
         step = self._sub_step
